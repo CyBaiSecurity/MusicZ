@@ -37,6 +37,6 @@ class HomeFeed(
     }
 
     private fun looksSame(a: Song, b: Song) =
-        a.title == b.title && a.artist == b.artist && a.thumbnailUrl == b.thumbnailUrl && a.isFavorite == b.isFavorite &&
+        a.title == b.title && a.artist == b.artist && a.artwork == b.artwork && a.isFavorite == b.isFavorite &&
             a.moods == b.moods && a.filePath == b.filePath && a.durationMs == b.durationMs
 }

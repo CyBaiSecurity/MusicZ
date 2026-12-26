@@ -63,6 +63,20 @@ interface SongDao {
     suspend fun setUserMoods(songId: Long, moods: String?)
 
     /** Clears [Song.analyzedAt] because moods depend on the title and artist too. */
-    @Query("UPDATE songs SET title = :title, artist = :artist, analyzedAt = NULL WHERE id = :songId")
-    suspend fun updateDetails(songId: Long, title: String, artist: String?)
+    @Query("UPDATE songs SET title = :title, artist = :artist, album = :album, analyzedAt = NULL WHERE id = :songId")
+    suspend fun updateDetails(songId: Long, title: String, artist: String?, album: String?)
+
+    /** In no particular order; ids that no longer exist are left out. */
+    @Query("SELECT * FROM songs WHERE id IN (:ids)")
+    suspend fun getSongsByIds(ids: List<Long>): List<Song>
+
+    /** Songs whose cover still has to be saved on the phone. */
+    @Query("SELECT * FROM songs WHERE artworkPath IS NULL AND thumbnailUrl IS NOT NULL")
+    suspend fun getSongsWithoutSavedArtwork(): List<Song>
+
+    @Query("UPDATE songs SET artworkPath = :path WHERE id = :songId")
+    suspend fun setArtworkPath(songId: Long, path: String?)
+
+    @Query("UPDATE songs SET notInterested = :notInterested WHERE id = :songId")
+    suspend fun setNotInterested(songId: Long, notInterested: Boolean)
 }

@@ -56,6 +56,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.cybai.musicplayer.data.Song
 import com.cybai.musicplayer.mood.Mood
 import com.cybai.musicplayer.recommend.HomeSection
+import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -71,9 +72,7 @@ private const val CHIPS_INDEX = 1
 @Composable
 fun HomeScreen(
     viewModel: MainViewModel,
-    onShowMenu: (Song) -> Unit,
-    onOpenStats: () -> Unit,
-    onAddMusic: () -> Unit
+    actions: AppActions
 ) {
     val sections by viewModel.homeSections.collectAsState()
     val mood by viewModel.selectedMood.collectAsState()
@@ -112,7 +111,7 @@ fun HomeScreen(
         item(key = "header") {
             HomeHeader(
                 onRefresh = if (content.sections.isNullOrEmpty()) null else ({ changePicks(viewModel::refreshHome) }),
-                onOpenStats = onOpenStats
+                onOpenStats = actions::openStats
             )
         }
         if (!libraryEmpty) {
@@ -128,7 +127,7 @@ fun HomeScreen(
                     Icons.Default.LibraryMusic,
                     title = "Your music starts here",
                     body = "Add a few songs and Home will fill with picks based on what you play.",
-                    action = "Add music", onAction = onAddMusic
+                    action = "Add music", onAction = actions::openAddMusic
                 )
             }
             shown.isEmpty() -> item(key = "no_mood_songs") {
@@ -146,7 +145,7 @@ fun HomeScreen(
                         section = section,
                         currentSongId = currentSongId,
                         onPlay = { index -> viewModel.musicController.playSongs(section.songs, index, section.title) },
-                        onShowMenu = onShowMenu,
+                        onShowMenu = actions::showMenu,
                         modifier = Modifier.graphicsLayer { alpha = fade.value }
                     )
                 }

@@ -46,7 +46,7 @@ class LibraryScannerTest {
     private suspend fun addLovedSong(file: File): Long {
         val id = db.songDao().insertSong(song(file).copy(artist = "Artist", isFavorite = true, playCount = 7))
         val playlist = db.playlistDao().insertPlaylist(Playlist(name = "Mix"))
-        db.playlistDao().addSongToPlaylist(PlaylistSongCrossRef(playlist, id))
+        db.playlistDao().addSongs(playlist, listOf(id))
         db.playEventDao().insert(PlayEvent(0, id, 5, 1_000, 1_000, completed = true, skipped = false, hourOfDay = 1, dayOfWeek = 1))
         return id
     }

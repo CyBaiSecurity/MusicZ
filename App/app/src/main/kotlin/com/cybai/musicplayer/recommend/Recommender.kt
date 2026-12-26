@@ -1,5 +1,6 @@
 package com.cybai.musicplayer.recommend
 
+import com.cybai.musicplayer.data.LibraryIndex
 import com.cybai.musicplayer.data.PlayEvent
 import com.cybai.musicplayer.data.Song
 import com.cybai.musicplayer.mood.Mood
@@ -339,8 +340,8 @@ private class TasteModel(songs: List<Song>, events: List<PlayEvent>, moment: Lis
         profiles = songs.distinctBy { it.id }.map { song ->
             val artist = song.artist?.let { raw ->
                 parsedArtists.getOrPut(raw) {
-                    artistKey(raw)?.also { key ->
-                        val name = artistName(raw)
+                    LibraryIndex.artistKey(raw)?.also { key ->
+                        val name = LibraryIndex.artistName(raw)
                         val known = artists[key]
                         // "Daft Punk" reads better than the "daftpunkVEVO" channel name.
                         if (known == null || (' ' in name && ' ' !in known.name)) artists[key] = Artist(name)
@@ -446,18 +447,6 @@ private class TasteModel(songs: List<Song>, events: List<PlayEvent>, moment: Lis
         const val ANY_HOUR = HOUR_SPREAD * 2.5066 / 24
 
         fun isWeekend(day: Int) = day == Calendar.SATURDAY || day == Calendar.SUNDAY
-
-        fun artistName(raw: String): String =
-            raw.trim().replace(CHANNEL_SUFFIX, "").trim().ifEmpty { raw.trim() }
-
-        /** Spaces and punctuation are ignored so "DaftPunkVEVO" matches "Daft Punk". */
-        fun artistKey(raw: String): String? {
-            val name = artistName(raw).lowercase(Locale.ROOT)
-            if (name.isEmpty() || name == "unknown artist" || name == "<unknown>") return null
-            return name.filter { it.isLetterOrDigit() }.ifEmpty { name }
-        }
-
-        val CHANNEL_SUFFIX = Regex("""(\s+-\s+Topic|\s*VEVO)$""", RegexOption.IGNORE_CASE)
 
         /** Evenly spread in -1..1, decided by the seed and song alone so list order does not matter. */
         fun noise(seed: Long, id: Long): Double {

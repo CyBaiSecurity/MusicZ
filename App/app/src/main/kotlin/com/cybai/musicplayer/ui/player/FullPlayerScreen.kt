@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.min
 import androidx.media3.common.Player
 import com.cybai.musicplayer.data.Song
 import com.cybai.musicplayer.playback.MusicController
+import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
 import com.cybai.musicplayer.ui.components.SongArtwork
 import com.cybai.musicplayer.ui.components.formatDuration
@@ -107,18 +108,19 @@ import kotlin.math.abs
 private enum class OpenSheet { NONE, QUEUE, SLEEP_TIMER }
 
 @Composable
-fun FullPlayerScreen(
+internal fun FullPlayerScreen(
     song: Song,
     viewModel: MainViewModel,
-    onDismiss: () -> Unit,
-    onShowMenu: (Song) -> Unit,
-    showMessage: (String) -> Unit
+    actions: AppActions,
+    onDismiss: () -> Unit
 ) {
+    val onShowMenu: (Song) -> Unit = { actions.showMenu(it) }
+    val showMessage: (String) -> Unit = { actions.showMessage(it) }
     var sheet by rememberSaveable { mutableStateOf(OpenSheet.NONE) }
     val closeSheet = { sheet = OpenSheet.NONE }
     val drag = rememberDismissDrag(onDismiss)
     val surface = MaterialTheme.colorScheme.surface
-    val tint = animateColorAsState(artworkTint(song.thumbnailUrl), tween(600), label = "player tint")
+    val tint = animateColorAsState(artworkTint(song.artwork), tween(600), label = "player tint")
 
     Box(Modifier.fillMaxSize()) {
         Box(

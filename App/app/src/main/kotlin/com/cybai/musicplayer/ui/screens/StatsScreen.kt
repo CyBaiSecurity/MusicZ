@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cybai.musicplayer.data.Song
+import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
 import com.cybai.musicplayer.ui.components.SongArtwork
 
@@ -58,7 +59,7 @@ private const val TOP_SONGS = 10
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
+fun StatsScreen(viewModel: MainViewModel, actions: AppActions) {
     // One source for every number, and already loaded by the app shell, so nothing flashes empty.
     val allSongs by viewModel.allSongs.collectAsState()
     val currentSongId by viewModel.musicController.currentSongId.collectAsState()
@@ -73,7 +74,7 @@ fun StatsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("Your stats") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = actions::back) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },

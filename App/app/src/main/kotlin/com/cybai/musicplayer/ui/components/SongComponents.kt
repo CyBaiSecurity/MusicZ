@@ -42,9 +42,9 @@ fun SongArtwork(song: Song?, modifier: Modifier = Modifier, shape: Shape = Mater
             Icons.Default.MusicNote, contentDescription = null,
             modifier = Modifier.size(iconSize), tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (song?.thumbnailUrl != null) {
+        if (song?.artwork != null) {
             AsyncImage(
-                model = song.thumbnailUrl, contentDescription = null,
+                model = song.artwork, contentDescription = null,
                 modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
             )
         }

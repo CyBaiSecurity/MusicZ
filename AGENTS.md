@@ -19,12 +19,12 @@ Needs Java 17 or newer and Android SDK 34, with `sdk.dir=/path/to/Sdk` in `App/l
 
 | Folder | Holds | Start with |
 |---|---|---|
-| `data/` | Tables, queries, migrations, file scan | `Entities.kt`, `LibraryScanner.kt` |
+| `data/` | Tables, queries, migrations, file scan, artists and albums | `Entities.kt`, `LibraryScanner.kt`, `LibraryIndex.kt` |
 | `playback/` | Player service (owns queue, shuffle, sleep timer, history) and the UI's controller | `PlaybackService.kt`, `MusicController.kt` |
 | `recommend/` | Home sections and radio. Pure Kotlin | `Recommender.kt`, `HomeFeed.kt` |
 | `mood/` | Moods from words and sound | `MoodAnalysis.kt`, `MoodLexicon.kt` |
 | `worker/` | Adding a song from a link | `DownloadWorker.kt` |
-| `ui/` | App shell, tabs, view model | `MainScaffold.kt`, `MainViewModel.kt` |
+| `ui/` | App shell, tabs and pages, view model | `MainScaffold.kt`, `Navigation.kt`, `AppActions.kt` |
 | `ui/screens/`, `ui/player/`, `ui/components/` | Screens, player, shared parts | `SongComponents.kt` |
 
 Data flow: screen -> `MainViewModel` or `MusicController` -> database or `PlaybackService` -> flows back to the screen.
@@ -34,11 +34,13 @@ Data flow: screen -> `MainViewModel` or `MusicController` -> database or `Playba
 1. **Never lose user data.** A table change needs a higher `version`, a `Migration`, and a case in `MigrationTest`.
    Never widen `fallbackToDestructiveMigration`. The scan hides songs whose file is missing; only the user deletes.
 2. Queries that show songs filter `isAvailable = 1`. Use `getEverySong()` only when hidden songs matter.
-3. Reuse `SongRow`, `SongArtwork`, `songSubtitle`, `formatDuration`. Colours and text styles come from `MaterialTheme`.
-4. Every button works, has a 48dp target, and icon-only buttons have a `contentDescription`.
-5. Put logic in plain Kotlin classes and test it. Bug fix: write the failing test first.
-6. Do not push, open pull requests or release without the owner's approval.
-7. Leave the download feature as it is. Nothing that gets around DRM, paywalls or ads.
+   Delete songs and playlists only with `removeSong` and `removePlaylist` (`data/Removal.kt`).
+3. Screens open pages, song menus and messages through `AppActions`. A larger screen gets its own view model.
+4. Reuse `SongRow`, `SongArtwork`, `songSubtitle`, `formatDuration`. Covers come from `song.artwork`. Colours and text styles come from `MaterialTheme`.
+5. Every button works, has a 48dp target, and icon-only buttons have a `contentDescription`.
+6. Put logic in plain Kotlin classes and test it. Bug fix: write the failing test first.
+7. Do not push, open pull requests or release without the owner's approval.
+8. Leave the download feature as it is. Nothing that gets around DRM, paywalls or ads.
 
 ## Common mistakes
 

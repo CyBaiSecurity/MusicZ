@@ -26,7 +26,7 @@ fun Song.toMediaItem(autoplay: Boolean = false): MediaItem {
             MediaMetadata.Builder()
                 .setTitle(title)
                 .setArtist(artist?.takeIf { it.isNotBlank() })
-                .setArtworkUri(thumbnailUrl?.takeIf { it.isNotBlank() }?.let(::fileOrWebUri))
+                .setArtworkUri(artwork?.takeIf { it.isNotBlank() }?.let(::fileOrWebUri))
                 .setExtras(Bundle().apply {
                     putLong(KEY_QUEUE_ID, nextQueueId.getAndIncrement())
                     putLong(KEY_DURATION, durationMs)

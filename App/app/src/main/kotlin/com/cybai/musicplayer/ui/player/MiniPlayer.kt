@@ -47,7 +47,7 @@ import com.cybai.musicplayer.ui.components.SongArtwork
 fun MiniPlayer(
     song: Song,
     viewModel: MainViewModel,
-    onOpen: () -> Unit
+    player: PlayerState
 ) {
     val controller = viewModel.musicController
     val isPlaying by controller.isPlaying.collectAsState()
@@ -60,9 +60,9 @@ fun MiniPlayer(
             .draggable(
                 rememberDraggableState { dragged += it }, Orientation.Vertical,
                 onDragStarted = { dragged = 0f },
-                onDragStopped = { velocity -> if (dragged < -openDistance || (dragged < 0f && velocity < -900f)) onOpen() }
+                onDragStopped = { velocity -> if (dragged < -openDistance || (dragged < 0f && velocity < -900f)) player.open() }
             )
-            .clickable(onClickLabel = "Open player", onClick = onOpen),
+            .clickable(onClickLabel = "Open player", onClick = player::open),
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Column {

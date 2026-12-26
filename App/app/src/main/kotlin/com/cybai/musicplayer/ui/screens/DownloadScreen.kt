@@ -56,13 +56,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.work.WorkInfo
+import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
 import com.cybai.musicplayer.worker.DownloadWorker
 import com.cybai.musicplayer.worker.SongLink
 import kotlinx.coroutines.delay
 
 @Composable
-fun DownloadScreen(viewModel: MainViewModel) {
+fun DownloadScreen(viewModel: MainViewModel, actions: AppActions) {
     val status by viewModel.downloadStatus.collectAsState()
     var text by rememberSaveable { mutableStateOf("") }
     var requestedUrl by rememberSaveable { mutableStateOf<String?>(null) }

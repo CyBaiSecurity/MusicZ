@@ -30,13 +30,27 @@ data class Song(
     /** When analysis last finished (also set when it failed, so it is not retried forever). */
     val analyzedAt: Long? = null,
     /** False while the audio file is missing. The song is hidden, but keeps its likes, playlists and history. */
-    @ColumnInfo(defaultValue = "1") val isAvailable: Boolean = true
-)
+    @ColumnInfo(defaultValue = "1") val isAvailable: Boolean = true,
+    val album: String? = null,
+    /** Place on the album, from 1. */
+    val trackNumber: Int? = null,
+    /** Cover saved on this phone, so it shows without internet. Show covers through [artwork]. */
+    val artworkPath: String? = null,
+    /** The user asked not to have it recommended. It stays in the library. */
+    @ColumnInfo(defaultValue = "0") val notInterested: Boolean = false,
+    /** Belongs to the phone's own music, not to MusicZ: its file must never be deleted from here. */
+    @ColumnInfo(defaultValue = "0") val isImported: Boolean = false
+) {
+    val artwork: String? get() = artworkPath ?: thumbnailUrl
+}
 
 @Entity(tableName = "playlists")
 data class Playlist(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val name: String
+    val name: String,
+    /** Zero for playlists made before this was stored. */
+    @ColumnInfo(defaultValue = "0") val createdAt: Long = 0,
+    val lastPlayedAt: Long? = null
 )
 
 @Entity(
@@ -45,8 +59,26 @@ data class Playlist(
 )
 data class PlaylistSongCrossRef(
     val playlistId: Long,
-    val songId: Long
+    val songId: Long,
+    /** Order within the playlist. Gaps are fine. */
+    @ColumnInfo(defaultValue = "0") val position: Int = 0
 )
+
+enum class PinKind { PLAYLIST, ARTIST, ALBUM }
+
+/** Something kept at the top of the Library. [key] is the playlist id, or the key from [LibraryIndex]. */
+@Entity(tableName = "pins", primaryKeys = ["kind", "key"])
+data class Pin(val kind: PinKind, val key: String, val pinnedAt: Long)
+
+@Entity(tableName = "search_history")
+data class RecentSearch(
+    @PrimaryKey @ColumnInfo(collate = ColumnInfo.NOCASE) val query: String,
+    val searchedAt: Long
+)
+
+/** Lyrics the user added: plain text, or LRC with a time on each line. */
+@Entity(tableName = "lyrics")
+data class Lyrics(@PrimaryKey val songId: Long, val text: String)
 
 /** One listen of one song. The raw signal every recommendation is computed from. */
 @Entity(

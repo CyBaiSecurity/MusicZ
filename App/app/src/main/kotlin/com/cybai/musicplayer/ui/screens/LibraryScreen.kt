@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cybai.musicplayer.data.Playlist
+import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
 import com.cybai.musicplayer.ui.Routes
 import com.cybai.musicplayer.ui.components.ArtworkCollage
@@ -57,8 +59,9 @@ import com.cybai.musicplayer.ui.components.PlaylistNameDialog
 import com.cybai.musicplayer.ui.components.songCountLabel
 
 @Composable
-fun PlaylistsScreen(viewModel: MainViewModel, onOpenPlaylist: (Long, String) -> Unit, onOpenStats: () -> Unit) {
+fun LibraryScreen(viewModel: MainViewModel, actions: AppActions) {
     val playlists by viewModel.playlists.collectAsState()
+    val allSongs by viewModel.allSongs.collectAsState()
     val likedSongs by viewModel.favoriteSongs.collectAsState()
     var creating by rememberSaveable { mutableStateOf(false) }
     var renamingId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -66,16 +69,32 @@ fun PlaylistsScreen(viewModel: MainViewModel, onOpenPlaylist: (Long, String) -> 
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item(key = "title") {
-            Text(
-                "Library", style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(16.dp).semantics { heading() }
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Library", style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f).padding(vertical = 12.dp).semantics { heading() }
+                )
+                IconButton(onClick = actions::openAddMusic) { Icon(Icons.Default.Add, contentDescription = "Add music") }
+            }
+        }
+        item(key = "songs") {
+            LibraryRow(
+                title = "Songs",
+                supporting = songCountLabel(allSongs.size),
+                onClick = actions::openSongs,
+                leading = {
+                    IconTile(
+                        Icons.Default.MusicNote,
+                        MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
             )
         }
         item(key = "liked") {
             LibraryRow(
                 title = "Liked songs",
                 supporting = songCountLabel(likedSongs.size),
-                onClick = { onOpenPlaylist(Routes.LIKED_SONGS_ID, "Liked songs") },
+                onClick = { actions.openPlaylist(Routes.LIKED_SONGS_ID, "Liked songs") },
                 leading = {
                     IconTile(Icons.Default.Favorite, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
                 }
@@ -85,7 +104,7 @@ fun PlaylistsScreen(viewModel: MainViewModel, onOpenPlaylist: (Long, String) -> 
             LibraryRow(
                 title = "Listening stats",
                 supporting = "Your most played songs and listening time",
-                onClick = onOpenStats,
+                onClick = actions::openStats,
                 leading = {
                     IconTile(
                         Icons.Default.BarChart,
@@ -124,7 +143,7 @@ fun PlaylistsScreen(viewModel: MainViewModel, onOpenPlaylist: (Long, String) -> 
         items(playlists, key = { it.id }, contentType = { "playlist" }) { playlist ->
             PlaylistRow(
                 playlist, viewModel,
-                onOpen = { onOpenPlaylist(playlist.id, playlist.name) },
+                onOpen = { actions.openPlaylist(playlist.id, playlist.name) },
                 onRename = { renamingId = playlist.id },
                 onDelete = { deletingId = playlist.id }
             )

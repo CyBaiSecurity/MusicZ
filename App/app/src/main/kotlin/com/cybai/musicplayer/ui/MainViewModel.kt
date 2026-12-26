@@ -5,7 +5,6 @@ import android.os.Environment
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.room.withTransaction
 import androidx.work.*
 import com.cybai.musicplayer.data.*
 import com.cybai.musicplayer.playback.MusicController
@@ -78,10 +77,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { songDao.setUserMoods(song.id, Mood.format(moods)) }
     }
 
-    fun updateDetails(song: Song, title: String, artist: String) {
+    fun updateDetails(song: Song, title: String, artist: String, album: String = song.album.orEmpty()) {
         if (title.isBlank()) return
         viewModelScope.launch {
-            songDao.updateDetails(song.id, title.trim(), artist.trim().ifEmpty { null })
+            songDao.updateDetails(song.id, title.trim(), artist.trim().ifEmpty { null }, album.trim().ifEmpty { null })
             LibraryAnalysisWorker.enqueue(getApplication())
         }
     }
@@ -94,8 +93,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeSongFromPlaylist(songId: Long, playlistId: Long) {
         viewModelScope.launch { playlistDao.removeSongFromPlaylist(playlistId, songId) }
     }
-
-    fun getSongCount(playlistId: Long): Flow<Int> = playlistDao.getSongCount(playlistId)
 
     val sortedSongs = combine(allSongs, _sortOrder, _searchQuery) { songs, order, query ->
         val filtered = if (query.isBlank()) {
@@ -163,14 +160,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val gone = withContext(Dispatchers.IO) { missingSongs.value.filterNot { File(it.filePath).exists() } }
             // Out of the queue too, or playback would stop when it reached one of them.
             gone.forEach { musicController.removeSongEverywhere(it.id) }
-            withContext(Dispatchers.IO) { gone.forEach { deleteFromLibrary(it) } }
+            withContext(Dispatchers.IO) { gone.forEach { database.removeSong(it) } }
         }
-    }
-
-    private suspend fun deleteFromLibrary(song: Song) = database.withTransaction {
-        playlistDao.deleteSongFromAllPlaylists(song.id)
-        database.playEventDao().deleteForSong(song.id)
-        songDao.deleteSong(song)
     }
 
     fun playSong(song: Song) {
@@ -181,34 +172,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteSong(song: Song) {
         musicController.removeSongEverywhere(song.id)
         viewModelScope.launch(Dispatchers.IO) {
-            File(song.filePath).delete()
-            deleteFromLibrary(song)
+            if (!song.isImported) File(song.filePath).delete()
+            database.removeSong(song)
         }
     }
 
     fun createPlaylist(name: String) {
         viewModelScope.launch {
-            playlistDao.insertPlaylist(Playlist(name = name))
+            playlistDao.insertPlaylist(Playlist(name = name, createdAt = System.currentTimeMillis()))
         }
     }
 
     fun createPlaylistWithSong(name: String, songId: Long) {
         viewModelScope.launch {
-            val playlistId = playlistDao.insertPlaylist(Playlist(name = name))
-            playlistDao.addSongToPlaylist(PlaylistSongCrossRef(playlistId, songId))
+            val playlistId = playlistDao.insertPlaylist(Playlist(name = name, createdAt = System.currentTimeMillis()))
+            playlistDao.addSongs(playlistId, listOf(songId))
         }
     }
 
     fun deletePlaylist(playlist: Playlist) {
         viewModelScope.launch {
-            playlistDao.removeAllSongsFromPlaylist(playlist.id)
-            playlistDao.deletePlaylist(playlist)
+            database.removePlaylist(playlist)
         }
     }
 
     fun addSongToPlaylist(songId: Long, playlistId: Long) {
         viewModelScope.launch {
-            playlistDao.addSongToPlaylist(PlaylistSongCrossRef(playlistId, songId))
+            playlistDao.addSongs(playlistId, listOf(songId))
         }
     }
 

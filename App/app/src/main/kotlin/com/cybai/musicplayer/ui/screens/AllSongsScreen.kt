@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.cybai.musicplayer.data.Song
+import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
 import com.cybai.musicplayer.ui.components.EmptyMessage
 import com.cybai.musicplayer.ui.components.PlayShuffleButtons
@@ -64,8 +65,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun AllSongsScreen(
     viewModel: MainViewModel,
-    onShowMenu: (Song) -> Unit,
-    onAddMusic: () -> Unit
+    actions: AppActions
 ) {
     val library by viewModel.allSongs.collectAsState()
     val libraryLoaded by viewModel.libraryLoaded.collectAsState()
@@ -96,7 +96,7 @@ fun AllSongsScreen(
             if (libraryLoaded) EmptyMessage(
                 Icons.Default.LibraryMusic, "No songs yet", "Songs you add are saved on this phone and play offline.",
                 Modifier.verticalScroll(rememberScrollState()),
-                actionLabel = "Add music", onAction = onAddMusic
+                actionLabel = "Add music", onAction = actions::openAddMusic
             )
         } else {
             SearchField(query, onChange = ::search)
@@ -134,7 +134,7 @@ fun AllSongsScreen(
                     SongRow(
                         song,
                         onClick = { viewModel.playSong(song) },
-                        onMenu = { onShowMenu(song) },
+                        onMenu = { actions.showMenu(song) },
                         isCurrent = song.id == currentSongId
                     )
                 }

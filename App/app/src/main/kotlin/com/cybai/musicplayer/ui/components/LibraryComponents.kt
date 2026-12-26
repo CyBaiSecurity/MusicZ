@@ -73,7 +73,7 @@ fun ArtworkCollage(
     iconSize: Dp = 24.dp,
     emptyIcon: ImageVector = Icons.AutoMirrored.Filled.QueueMusic
 ) {
-    val covers = remember(songs) { songs.filter { it.thumbnailUrl != null }.distinctBy { it.thumbnailUrl }.take(4) }
+    val covers = remember(songs) { songs.filter { it.artwork != null }.distinctBy { it.artwork }.take(4) }
     when {
         covers.size == 4 -> Column(modifier.clip(shape)) {
             covers.chunked(2).forEach { pair ->

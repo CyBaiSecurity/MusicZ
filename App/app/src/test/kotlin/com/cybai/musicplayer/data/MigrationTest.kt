@@ -32,20 +32,24 @@ class MigrationTest {
                 "CREATE TABLE `playlist_songs` (`playlistId` INTEGER NOT NULL, `songId` INTEGER NOT NULL, PRIMARY KEY(`playlistId`, `songId`))"
             )
             db.execSQL("INSERT INTO songs VALUES (4, 'Old song', '/a.mp3', 1000, 'https://x', 5, 7, 9000, 1, NULL)")
-            db.execSQL("INSERT INTO playlists VALUES (2, 'Road trip')")
-            db.execSQL("INSERT INTO playlist_songs VALUES (2, 4)")
+            db.execSQL("INSERT INTO songs VALUES (3, 'Older song', '/b.mp3', 1000, 'https://y', 4, 0, 0, 0, NULL)")
+            db.execSQL("INSERT INTO playlists VALUES (2, 'Road trip'), (5, 'Empty'), (6, 'Gym')")
+            db.execSQL("INSERT INTO playlist_songs VALUES (2, 4), (6, 3), (2, 3), (6, 4)")
             db.version = 3
         }
     }
 
     @Test fun `upgrading from 1_0 keeps songs, likes, stats and playlists`() = runBlocking {
         createVersion3()
-        val db = Room.databaseBuilder(context, MusicDatabase::class.java, NAME).addMigrations(MusicDatabase.MIGRATION_3_4).build()
-        val song = db.songDao().getAllSongs().first().single()
+        val db = Room.databaseBuilder(context, MusicDatabase::class.java, NAME).addMigrations(*MusicDatabase.MIGRATIONS).build()
+        val (song, older) = db.songDao().getAllSongs().first()
         assertEquals(Song(4, "Old song", "/a.mp3", 1000, "https://x", 5, 7, 9000, isFavorite = true), song)
-        assertEquals("Road trip", db.playlistDao().getAllPlaylists().first().single().name)
-        assertEquals(listOf(song), db.playlistDao().getSongsInPlaylist(2).first())
+        assertEquals(listOf("Road trip", "Empty", "Gym"), db.playlistDao().getAllPlaylists().first().map { it.name })
+        // In the order they were added.
+        assertEquals(listOf(song, older), db.playlistDao().getSongsInPlaylist(2).first())
+        assertEquals(listOf(older, song), db.playlistDao().getSongsInPlaylist(6).first())
         assertTrue(db.playEventDao().eventsSinceOnce(0).isEmpty())
+        assertTrue(db.pinDao().getPins().first().isEmpty())
         db.close()
     }
 

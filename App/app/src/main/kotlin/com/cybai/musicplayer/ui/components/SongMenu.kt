@@ -71,6 +71,7 @@ import com.cybai.musicplayer.data.Playlist
 import com.cybai.musicplayer.data.Song
 import com.cybai.musicplayer.mood.Mood
 import com.cybai.musicplayer.mood.moodSet
+import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
 import kotlinx.coroutines.launch
 
@@ -79,7 +80,6 @@ private enum class MenuPage { ACTIONS, PLAYLISTS, NEW_PLAYLIST, MOODS, EDIT, DEL
 /**
  * Bottom sheet for one song plus the dialogs it opens.
  * [playlistId] is set when opened from a real playlist, to offer "Remove from this playlist".
- * [showMessage] shows a snackbar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,8 +87,8 @@ fun SongMenu(
     song: Song,
     playlistId: Long?,
     viewModel: MainViewModel,
-    onDismiss: () -> Unit,
-    showMessage: (String) -> Unit
+    actions: AppActions,
+    onDismiss: () -> Unit
 ) {
     var page by rememberSaveable(song.id) { mutableStateOf(MenuPage.ACTIONS) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -102,14 +102,14 @@ fun SongMenu(
         action()
         scope.launch { sheetState.hide() }.invokeOnCompletion {
             onDismiss()
-            message?.let(showMessage)
+            message?.let { actions.showMessage(it) }
         }
     }
 
     // The dialogs replace the sheet, so there is nothing left to animate away.
     fun finish(message: String) {
         onDismiss()
-        showMessage(message)
+        actions.showMessage(message)
     }
 
     when (page) {

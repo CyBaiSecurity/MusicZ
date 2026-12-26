@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cybai.musicplayer.data.Song
+import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
 import com.cybai.musicplayer.ui.Routes
 import com.cybai.musicplayer.ui.components.ArtworkCollage
@@ -49,10 +50,9 @@ import kotlinx.coroutines.flow.Flow
 @Composable
 fun PlaylistDetailScreen(
     viewModel: MainViewModel,
+    actions: AppActions,
     playlistId: Long,
-    playlistName: String,
-    onBack: () -> Unit,
-    onShowMenu: (Song) -> Unit
+    playlistName: String
 ) {
     val isLikedSongs = playlistId == Routes.LIKED_SONGS_ID
     val songsFlow: Flow<List<Song>> = remember(playlistId) {
@@ -68,7 +68,7 @@ fun PlaylistDetailScreen(
         TopAppBar(
             title = { if (headerScrolledAway) Text(playlistName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                IconButton(onClick = actions::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
             }
         )
         loaded?.let { songs ->
@@ -118,7 +118,7 @@ fun PlaylistDetailScreen(
                     SongRow(
                         song,
                         onClick = { viewModel.musicController.playSongs(songs, index, playlistName) },
-                        onMenu = { onShowMenu(song) },
+                        onMenu = { actions.showMenu(song, playlistId.takeIf { !isLikedSongs }) },
                         isCurrent = song.id == currentSongId
                     )
                 }
