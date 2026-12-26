@@ -22,6 +22,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.cybai.musicplayer.MainActivity
 import com.cybai.musicplayer.data.MusicDatabase
+import com.cybai.musicplayer.data.Song
 import com.cybai.musicplayer.recommend.RecommendationRepository
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -52,6 +53,8 @@ class PlaybackService : MediaSessionService() {
     private var tickJob: Job? = null
 
     private var failuresInARow = 0
+    /** Songs that were started since the service began, oldest first. */
+    private val heardSongs = LinkedHashSet<Long>()
     private var autoplayJob: Job? = null
     /** Empty while not shuffled. */
     private var orderBeforeShuffle: List<Long?> = emptyList()
@@ -141,6 +144,10 @@ class PlaybackService : MediaSessionService() {
         val songId = item?.mediaId?.toLongOrNull()
         listen = songId?.let { Listen(it, System.currentTimeMillis(), player.duration.takeIf { ms -> ms > 0 } ?: item.libraryDurationMs) }
         playCounted = false
+        if (songId != null) {
+            heardSongs.remove(songId)
+            heardSongs.add(songId)
+        }
     }
 
     private fun startTicking() {
@@ -208,8 +215,18 @@ class PlaybackService : MediaSessionService() {
     private fun isOnLastItem() = player.repeatMode == Player.REPEAT_MODE_OFF &&
         player.mediaItemCount > 0 && player.currentMediaItemIndex == player.mediaItemCount - 1
 
-    private fun queuedSongIds() =
-        (0 until player.mediaItemCount).mapNotNullTo(HashSet()) { player.getMediaItemAt(it).mediaId.toLongOrNull() }
+    /** The playing song and those still to come. Songs above it may never have been played. */
+    private fun upcomingSongIds() = (player.currentMediaItemIndex until player.mediaItemCount)
+        .mapNotNullTo(HashSet()) { player.getMediaItemAt(it).mediaId.toLongOrNull() }
+
+    private suspend fun autoplayPicks(song: Song, upcoming: Set<Long>, heard: List<Long>): List<Song> {
+        val fresh = recommendations.radio(song, upcoming + heard, AUTOPLAY_COUNT)
+        if (fresh.isNotEmpty()) return fresh
+        // Everything was played already. Start again, but not with what was heard last.
+        val all = recommendations.radio(song, upcoming, 100)
+        val recent = heard.takeLast(all.size / 2).toHashSet()
+        return all.filter { it.id !in recent }.take(AUTOPLAY_COUNT)
+    }
 
     private fun removeAutoplaySongs() {
         autoplayJob?.cancel()
@@ -228,11 +245,11 @@ class PlaybackService : MediaSessionService() {
         val played = (player.currentMediaItemIndex downTo 0).mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
         autoplayJob = serviceScope.launch {
             val song = played.firstNotNullOfOrNull { database.songDao().getSongById(it) }
-            val picks = song?.let { recommendations.radio(it, queuedSongIds(), AUTOPLAY_COUNT) }.orEmpty()
+            val picks = song?.let { autoplayPicks(it, upcomingSongIds(), heardSongs.toList()) }.orEmpty()
 
             // The user may have changed the queue in the meantime.
             if (!isOnLastItem() || player.currentMediaItem?.queueId != current.queueId) return@launch
-            val queued = queuedSongIds()
+            val queued = upcomingSongIds()
             val items = picks.filter { it.id !in queued }.map { it.toMediaItem(autoplay = true) }
             if (items.isEmpty()) {
                 if (afterError) player.pause()
@@ -328,9 +345,10 @@ class PlaybackService : MediaSessionService() {
         override fun onAddMediaItems(
             mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: List<MediaItem>
         ): ListenableFuture<List<MediaItem>> = Futures.immediateFuture(
-            mediaItems.map { item ->
+            // Other apps can send requests without a file, such as a voice search. Playing those would crash.
+            mediaItems.mapNotNull { item ->
                 val uri = item.requestMetadata.mediaUri
-                if (item.localConfiguration != null || uri == null) item else item.buildUpon().setUri(uri).build()
+                if (item.localConfiguration != null) item else uri?.let { item.buildUpon().setUri(it).build() }
             }
         )
     }

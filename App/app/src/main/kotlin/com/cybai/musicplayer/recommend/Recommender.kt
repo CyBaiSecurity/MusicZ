@@ -74,7 +74,8 @@ object Recommender {
                 score += energyMatch(current.energy, p.song.energy) + tempoMatch(current.tempoBpm, p.song.tempoBpm)
                 score += 1.5 * (together[p.song.id] ?: 0.0)
                 if (p.heardJustNow) score -= 0.8
-                Ranked(p, score)
+                // So the radio of a song is not the same list every time.
+                Ranked(p, score + p.jitter)
             }
         return pickVaried(scored, limit).map { it.song }
     }
@@ -300,6 +301,8 @@ private class Profile(val song: Song, val artist: String?, val moods: Set<Mood>,
     /** Listens that were not skipped, and how many of those fell in the current part of the day. */
     var heard = 0
     var heardThisDayPart = 0
+    /** Different days among [heardThisDayPart]: one long evening is not a habit. */
+    val daysThisDayPart = HashSet<Long>()
     var lastPlayedAge: Long? = null
     var heardJustNow = false
 
@@ -315,7 +318,8 @@ private class Profile(val song: Song, val artist: String?, val moods: Set<Mood>,
     val untrackedPlays get() = (song.playCount - countedPlays).coerceAtLeast(0)
     val neverPlayed get() = events == 0 && song.playCount <= 0
     val ownTaste get() = ln(1 + plays) + 0.15 * ln(1.0 + untrackedPlays) - 0.35 * ln(1 + skips) + if (song.isFavorite) 0.6 else 0.0
-    val disliked get() = ownTaste < 0
+    /** One skip can be a mistake or a mood, so it takes about two recent ones. */
+    val disliked get() = ownTaste < 0 && skips > 1.2
     val returns get() = plays + 0.3 * ln(1.0 + untrackedPlays) - 0.3 * skips
 }
 
@@ -388,7 +392,10 @@ private class TasteModel(songs: List<Song>, events: List<PlayEvent>, moment: Lis
                 continue
             }
             p.heard++
-            if (DayPart.of(Math.floorMod(event.hourOfDay, 24)) == dayPart) p.heardThisDayPart++
+            if (DayPart.of(Math.floorMod(event.hourOfDay, 24)) == dayPart) {
+                p.heardThisDayPart++
+                p.daysThisDayPart += Math.floorDiv(event.startedAt, DAY)
+            }
             if (event.completed) {
                 p.finished++
                 if (age <= 7 * DAY) p.finishedThisWeek++
@@ -430,7 +437,7 @@ private class TasteModel(songs: List<Song>, events: List<PlayEvent>, moment: Lis
         return when {
             p.disliked -> null
             p.finishedThisWeek >= 3 -> "On repeat lately"
-            p.heardThisDayPart >= 3 && p.heardThisDayPart * 2 >= p.heard -> "You often play this ${dayPart.phrase}"
+            p.daysThisDayPart.size >= 3 && p.heardThisDayPart * 2 >= p.heard -> "You often play this ${dayPart.phrase}"
             p.song.isFavorite -> "You liked this"
             p.finished < 2 && likesOthersByArtist -> "Because you like ${artist!!.name}"
             hasHistory && p.neverPlayed -> "New to you"

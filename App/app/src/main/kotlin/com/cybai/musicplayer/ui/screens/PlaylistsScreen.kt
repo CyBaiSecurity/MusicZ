@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.cybai.musicplayer.data.Playlist
 import com.cybai.musicplayer.ui.MainViewModel
 import com.cybai.musicplayer.ui.Routes
+import com.cybai.musicplayer.ui.ScrollToTopOnTabTap
 import com.cybai.musicplayer.ui.components.ArtworkCollage
 import com.cybai.musicplayer.ui.components.EmptyMessage
 import com.cybai.musicplayer.ui.components.PlaylistNameDialog
@@ -64,7 +66,9 @@ fun PlaylistsScreen(viewModel: MainViewModel, onOpenPlaylist: (Long, String) -> 
     var renamingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var deletingId by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+    val listState = rememberLazyListState()
+    ScrollToTopOnTabTap(listState)
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
         item(key = "title") {
             Text(
                 "Library", style = MaterialTheme.typography.headlineSmall,

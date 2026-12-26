@@ -190,13 +190,14 @@ fun MainScaffold(viewModel: MainViewModel) {
 
 @Composable
 private fun BottomTabs(navController: NavHostController) {
+    val tabTaps = LocalTabTaps.current
     val route = navController.currentBackStackEntryAsState().value?.destination?.route
     NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Tab.entries.forEach { tab ->
             val selected = route == tab.route || (tab == Tab.LIBRARY && route == Routes.PLAYLIST)
             NavigationBarItem(
                 selected = selected,
-                onClick = { navController.openTab(tab) },
+                onClick = { if (!navController.openTab(tab)) tabTaps.tryEmit(Unit) },
                 icon = { Icon(if (selected) tab.selectedIcon else tab.icon, contentDescription = null) },
                 label = { Text(tab.title) }
             )
@@ -204,17 +205,21 @@ private fun BottomTabs(navController: NavHostController) {
     }
 }
 
-private fun NavHostController.openTab(tab: Tab) {
+/** False when the first page of [tab] is already on screen. */
+private fun NavHostController.openTab(tab: Tab): Boolean {
     // Home is always at the bottom of the stack, with at most one other tab above it.
     val openTab = Tab.entries.firstOrNull { it != Tab.HOME && isOnStack(it.route) } ?: Tab.HOME
-    when (tab) {
+    return when (tab) {
         // From a page inside the tab, back to its first page.
         openTab -> popBackStack(tab.route, inclusive = false)
         Tab.HOME -> popBackStack(Tab.HOME.route, inclusive = false, saveState = true)
-        else -> navigate(tab.route) {
-            popUpTo(graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+        else -> {
+            navigate(tab.route) {
+                popUpTo(graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+            true
         }
     }
 }

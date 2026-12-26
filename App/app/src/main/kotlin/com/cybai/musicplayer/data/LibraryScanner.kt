@@ -40,8 +40,7 @@ class LibraryScanner(
     }
 
     private fun songFrom(file: File, tags: FileTags): Song {
-        val nameOnly = file.nameWithoutExtension.replace(downloadId, "").ifBlank { file.nameWithoutExtension }
-        val details = SongDetails.from(tags.title ?: nameOnly, tags.artist, null)
+        val details = SongDetails.from(tags.title ?: nameOnly(file), tags.artist, null)
         return Song(
             title = details.title, artist = details.artist, filePath = file.absolutePath,
             durationMs = tags.durationMs, sourceUrl = "local_sync", dateAdded = System.currentTimeMillis()
@@ -51,6 +50,12 @@ class LibraryScanner(
     companion object {
         /** Downloads are named "Title [id].mp3". */
         private val downloadId = Regex("""\s\[[^\[\]\s]+]$""")
+
+        private fun nameOnly(file: File) =
+            file.nameWithoutExtension.replace(downloadId, "").ifBlank { file.nameWithoutExtension }
+
+        /** What a scanned song is called when its file has no tags. */
+        fun detailsFromName(file: File): SongDetails = SongDetails.from(nameOnly(file), null, null)
 
         private fun readTagsFromFile(file: File): FileTags {
             val retriever = MediaMetadataRetriever()

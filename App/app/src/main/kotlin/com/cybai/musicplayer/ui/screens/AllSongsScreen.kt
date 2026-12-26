@@ -1,5 +1,6 @@
 package com.cybai.musicplayer.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.imePadding
@@ -17,10 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
@@ -55,6 +54,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.cybai.musicplayer.data.Song
 import com.cybai.musicplayer.ui.MainViewModel
+import com.cybai.musicplayer.ui.ScrollToTopOnTabTap
 import com.cybai.musicplayer.ui.components.EmptyMessage
 import com.cybai.musicplayer.ui.components.PlayShuffleButtons
 import com.cybai.musicplayer.ui.components.SongRow
@@ -84,60 +84,64 @@ fun AllSongsScreen(
         scope.launch { listState.scrollToItem(0) }
     }
 
-    Column(Modifier.fillMaxSize().imePadding()) {
-        Text(
-            "Songs", style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp).semantics { heading() }
-        )
+    BackHandler(enabled = query.isNotEmpty()) { search("") }
+    ScrollToTopOnTabTap(listState)
 
-        if (missing.isNotEmpty()) MissingSongsNotice(missing.size, onRemove = viewModel::removeMissingSongs)
-
-        if (library.isEmpty()) {
-            if (libraryLoaded) EmptyMessage(
-                Icons.Default.LibraryMusic, "No songs yet", "Songs you add are saved on this phone and play offline.",
-                Modifier.verticalScroll(rememberScrollState()),
-                actionLabel = "Add music", onAction = onAddMusic
+    // The title and search field scroll too, or a phone on its side would have no room left for songs.
+    LazyColumn(Modifier.fillMaxSize().imePadding(), state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
+        item(key = "title") {
+            Text(
+                "Songs", style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp).semantics { heading() }
             )
-        } else {
-            SearchField(query, onChange = ::search)
         }
-
-        // Not an early return out of Column: that crashes when the branch changes.
+        if (missing.isNotEmpty()) {
+            item(key = "missing") { MissingSongsNotice(missing.size, onRemove = viewModel::removeMissingSongs) }
+        }
+        if (library.isEmpty()) {
+            if (libraryLoaded) item(key = "empty") {
+                EmptyMessage(
+                    Icons.Default.LibraryMusic, "No songs yet", "Songs you add are saved on this phone and play offline.",
+                    actionLabel = "Add music", onAction = onAddMusic
+                )
+            }
+        } else {
+            item(key = "search") { SearchField(query, onChange = ::search) }
+        }
         if (library.isNotEmpty() && songs.isEmpty() && query.isNotBlank()) {
-            EmptyMessage(
-                Icons.Default.SearchOff, "No results", "Nothing matches \"${query.trim()}\". Try another title or artist.",
-                Modifier.verticalScroll(rememberScrollState()),
-                actionLabel = "Clear search", onAction = { search("") }
-            )
+            item(key = "no_results") {
+                EmptyMessage(
+                    Icons.Default.SearchOff, "No results", "Nothing matches \"${query.trim()}\". Try another title or artist.",
+                    actionLabel = "Clear search", onAction = { search("") }
+                )
+            }
         } else if (library.isNotEmpty()) {
-            LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
-                item(key = "header", contentType = "header") {
-                    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                songCountLabel(songs.size), style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f)
-                            )
-                            SortMenu(sortOrder, onSelect = {
-                                viewModel.setSortOrder(it)
-                                scope.launch { listState.scrollToItem(0) }
-                            })
-                        }
-                        PlayShuffleButtons(
-                            playLabel = "Play all",
-                            onPlay = { viewModel.musicController.playSongs(songs, title = "Your songs") },
-                            onShuffle = { viewModel.musicController.playSongs(songs, title = "Your songs", shuffle = true) }
+            item(key = "header", contentType = "header") {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            songCountLabel(songs.size), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f)
                         )
+                        SortMenu(sortOrder, onSelect = {
+                            viewModel.setSortOrder(it)
+                            scope.launch { listState.scrollToItem(0) }
+                        })
                     }
-                }
-                items(songs, key = { it.id }, contentType = { "song" }) { song ->
-                    SongRow(
-                        song,
-                        onClick = { viewModel.playSong(song) },
-                        onMenu = { onShowMenu(song) },
-                        isCurrent = song.id == currentSongId
+                    PlayShuffleButtons(
+                        playLabel = "Play all",
+                        onPlay = { viewModel.musicController.playSongs(songs, title = "Your songs") },
+                        onShuffle = { viewModel.musicController.playSongs(songs, title = "Your songs", shuffle = true) }
                     )
                 }
+            }
+            items(songs, key = { it.id }, contentType = { "song" }) { song ->
+                SongRow(
+                    song,
+                    onClick = { viewModel.playSong(song) },
+                    onMenu = { onShowMenu(song) },
+                    isCurrent = song.id == currentSongId
+                )
             }
         }
     }

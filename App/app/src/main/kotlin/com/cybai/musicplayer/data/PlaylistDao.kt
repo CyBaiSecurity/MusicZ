@@ -30,6 +30,10 @@ interface PlaylistDao {
     @Query("SELECT COUNT(*) FROM playlist_songs INNER JOIN songs ON songs.id = playlist_songs.songId WHERE playlistId = :playlistId AND songs.isAvailable = 1")
     fun getSongCount(playlistId: Long): Flow<Int>
     
+    /** Puts [to] in every playlist that has [from]. */
+    @Query("INSERT OR IGNORE INTO playlist_songs (playlistId, songId) SELECT playlistId, :to FROM playlist_songs WHERE songId = :from")
+    suspend fun copyPlaces(from: Long, to: Long)
+
     @Query("DELETE FROM playlist_songs WHERE songId = :songId")
     suspend fun deleteSongFromAllPlaylists(songId: Long)
 

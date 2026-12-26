@@ -11,6 +11,10 @@ interface SongDao {
     @Query("SELECT * FROM songs WHERE filePath = :path LIMIT 1")
     suspend fun getSongByPath(path: String): Song?
 
+    /** Two songs can share a file, so it may only be deleted with the last of them. */
+    @Query("SELECT COUNT(*) FROM songs WHERE filePath = :path AND id != :songId")
+    suspend fun countOthersWithFile(path: String, songId: Long): Int
+
     @Query("UPDATE songs SET isAvailable = :isAvailable WHERE id = :songId")
     suspend fun setAvailable(songId: Long, isAvailable: Boolean)
 

@@ -4,18 +4,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
-import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Environment
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import androidx.room.withTransaction
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.cybai.musicplayer.data.MusicDatabase
-import com.cybai.musicplayer.data.Song
 import com.cybai.musicplayer.mood.LibraryAnalysisWorker
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -25,7 +22,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -61,6 +57,9 @@ class DownloadWorker(
             YoutubeDL.getInstance().init(applicationContext)
             FFmpeg.getInstance().init(applicationContext)
 
+            // A conversion that was cut off leaves an .mp3 that yt-dlp would take for a finished one.
+            tempDir.walk().filter { it.extension == "mp3" }.forEach { it.delete() }
+
             // Interruptible so that cancelling also stops the yt-dlp process.
             val response = runInterruptible { download(url, musicDir, tempDir) }
             val info = response.out.lineSequence().lastOrNull { it.startsWith(MARKER) }
@@ -71,7 +70,7 @@ class DownloadWorker(
                 return@withContext failure("The song could not be saved. Try again.")
             }
 
-            val song = save(url, file, info)
+            val song = database.saveDownload(url, file, info)
             tempDir.deleteRecursively()
             LibraryAnalysisWorker.enqueue(applicationContext)
             Result.success(workDataOf(KEY_TITLE to song.title))
@@ -101,7 +100,7 @@ class DownloadWorker(
             addOption("--newline")
             addOption("-P", "home:${musicDir.absolutePath}")
             addOption("-P", "temp:${tempDir.absolutePath}")
-            addOption("-o", "%(title).150B [%(id).60B].%(ext)s")
+            addOption("-o", SongLink.fileNameTemplate(url))
             addOption(
                 "--print",
                 "after_move:$MARKER%(.{title,artist,uploader,channel,duration,thumbnail,filepath,genre,genres,categories,tags})j"
@@ -116,66 +115,6 @@ class DownloadWorker(
             }
         }
     }
-
-    private suspend fun save(url: String, file: File, info: JSONObject): Song {
-        val details = SongDetails.from(
-            rawTitle = info.text("title") ?: file.nameWithoutExtension,
-            artist = info.text("artist"),
-            channel = info.text("uploader") ?: info.text("channel")
-        )
-        // Some sites do not report a length.
-        val durationMs = (info.optDouble("duration", 0.0) * 1000).toLong().takeIf { it > 0 } ?: readDuration(file)
-        return database.withTransaction {
-            // The library scan may have added the finished file already. Reusing its id keeps
-            // playlists and listening history attached.
-            val everySong = dao.getEverySong()
-            val existing = everySong.find { it.filePath == file.absolutePath }
-                // Its file went missing earlier; this download brings the song back.
-                ?: SongLink.findSaved(url, everySong.filter { !it.isAvailable })
-            val isKnownSong = existing != null && existing.sourceUrl != LOCAL_SOURCE
-            val base = existing ?: Song(
-                title = details.title, filePath = file.absolutePath, durationMs = 0,
-                sourceUrl = url, dateAdded = System.currentTimeMillis()
-            )
-            val song = base.copy(
-                // The user may have corrected these.
-                title = if (isKnownSong) base.title else details.title,
-                artist = if (isKnownSong) base.artist ?: details.artist else details.artist,
-                filePath = file.absolutePath,
-                isAvailable = true,
-                sourceUrl = url,
-                durationMs = durationMs,
-                thumbnailUrl = info.text("thumbnail"),
-                tags = tagsOf(info),
-                analyzedAt = null
-            )
-            dao.insertSong(song)
-            song
-        }
-    }
-
-    private fun readDuration(file: File): Long {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(file.absolutePath)
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "Could not read the length of ${file.name}", e)
-            0L
-        } finally {
-            retriever.release()
-        }
-    }
-
-    private fun tagsOf(info: JSONObject): String? =
-        (listOfNotNull(info.text("genre")) + info.texts("genres") + info.texts("categories") + info.texts("tags"))
-            .flatMap { it.split(',') }
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinctBy { it.lowercase() }
-            .take(40)
-            .joinToString(",")
-            .ifEmpty { null }
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
         applicationContext.getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -212,22 +151,12 @@ class DownloadWorker(
         }
     }
 
-    private fun JSONObject.text(key: String): String? =
-        if (isNull(key)) null else optString(key).trim().ifEmpty { null }
-
-    private fun JSONObject.texts(key: String): List<String> {
-        val array: JSONArray = optJSONArray(key) ?: return emptyList()
-        return (0 until array.length()).map { array.optString(it) }
-    }
-
     companion object {
         const val KEY_PROGRESS = "progress"
         const val KEY_ERROR = "error"
         const val KEY_TITLE = "title"
         const val KEY_ALREADY_SAVED = "already_saved"
 
-        /** [Song.sourceUrl] of songs found by the library scan. */
-        private const val LOCAL_SOURCE = "local_sync"
         private const val TAG = "DownloadWorker"
         private const val MARKER = "MUSICZ_JSON "
         private const val CHANNEL_ID = "downloads"

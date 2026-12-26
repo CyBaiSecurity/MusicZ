@@ -181,7 +181,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteSong(song: Song) {
         musicController.removeSongEverywhere(song.id)
         viewModelScope.launch(Dispatchers.IO) {
-            File(song.filePath).delete()
+            if (songDao.countOthersWithFile(song.filePath, song.id) == 0) File(song.filePath).delete()
             deleteFromLibrary(song)
         }
     }

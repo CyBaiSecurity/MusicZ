@@ -179,6 +179,28 @@ class RecommenderTest {
         assertFalse(home(songs).has("rediscover"))
     }
 
+    @Test fun `one evening of repeats is not called a habit`() {
+        val oneEvening = (1..4).map { play(1, 8 * day + it * 600_000L, atHour = 20) }
+        val reasons = home(library(12), oneEvening + (2L..4L).flatMap { plays(it, 4, daysAgo = 8, atHour = 20) })
+            .first { it.id == "quick_picks" }.reasons
+        assertNotEquals("You often play this in the evening", reasons[1L])
+        assertEquals("You often play this in the evening", reasons[2L])
+    }
+
+    @Test fun `one skip does not keep a song out of its mood, repeated skips do`() {
+        val songs = (1L..12L).map { song(it, moods = "FOCUS") }
+        fun focus(skips: Int) = home(songs, (1..skips).map { skip(1, it * day) }, mood = Mood.FOCUS).flatMap { it.songs }.map { it.id }
+        assertTrue(1L in focus(1))
+        assertFalse(1L in focus(3))
+    }
+
+    @Test fun `radio of the same song is not always the same list`() {
+        val songs = library(30)
+        fun radioWith(seed: Long) = Recommender.radio(songs[0], songs, emptyList(), evening, emptySet(), 20, seed).map { it.id }
+        assertEquals(radioWith(1), radioWith(1))
+        assertNotEquals(radioWith(1), radioWith(2))
+    }
+
     @Test fun `speed dial only has full rows of three`() {
         fun dialSize(played: Int) =
             home(library(40).map { if (it.id <= played) it.copy(playCount = 20) else it }).ids("speed_dial").size
