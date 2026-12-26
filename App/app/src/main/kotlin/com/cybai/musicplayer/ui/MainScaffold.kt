@@ -45,7 +45,6 @@ import com.cybai.musicplayer.ui.components.SongMenu
 import com.cybai.musicplayer.ui.player.MiniPlayer
 import com.cybai.musicplayer.ui.player.PlayerHost
 import com.cybai.musicplayer.ui.player.rememberPlayerState
-import com.cybai.musicplayer.ui.screens.AllSongsScreen
 import com.cybai.musicplayer.ui.screens.DownloadScreen
 import com.cybai.musicplayer.ui.screens.HomeScreen
 import com.cybai.musicplayer.ui.screens.LibraryScreen
@@ -114,7 +113,6 @@ private fun Pages(navController: NavHostController, viewModel: MainViewModel, ac
         composable(Tab.HOME.route) { HomeScreen(viewModel, actions) }
         composable(Tab.SEARCH.route) { SearchScreen(viewModel, actions) }
         composable(Tab.LIBRARY.route) { LibraryScreen(viewModel, actions) }
-        composable(Routes.SONGS) { AllSongsScreen(viewModel, actions) }
         composable(Routes.ADD_MUSIC) { DownloadScreen(viewModel, actions) }
         composable(Routes.STATS) { StatsScreen(viewModel, actions) }
         composable(

@@ -19,7 +19,6 @@ class AppActions(
     private val scope: CoroutineScope,
     private val onShowMenu: (Song, playlistId: Long?) -> Unit
 ) {
-    fun openSongs() = open(Routes.SONGS)
     fun openAddMusic() = open(Routes.ADD_MUSIC)
     fun openStats() = open(Routes.STATS)
     fun openPlaylist(id: Long, name: String) = open(Routes.playlist(id, name))

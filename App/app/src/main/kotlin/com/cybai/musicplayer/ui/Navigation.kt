@@ -18,7 +18,6 @@ enum class Tab(val route: String, val title: String, val icon: ImageVector, val 
 
 /** Pages opened from the tabs. Open them through [AppActions]. */
 object Routes {
-    const val SONGS = "songs"
     const val ADD_MUSIC = "add_music"
     const val STATS = "stats"
     const val PLAYLIST = "playlist/{id}?name={name}"

@@ -49,14 +49,13 @@ import com.cybai.musicplayer.ui.components.SongRow
 import com.cybai.musicplayer.ui.components.songCountLabel
 import kotlinx.coroutines.launch
 
-/** Every song, with search, sorting and play buttons. [title] scrolls with the list, so short screens still show songs. */
+/** Every song, with search, sorting and play buttons. The field scrolls with the list, so short screens still show songs. */
 @Composable
 fun SongList(
     viewModel: MainViewModel,
     actions: AppActions,
     modifier: Modifier = Modifier,
-    listState: LazyListState = rememberLazyListState(),
-    title: (@Composable () -> Unit)? = null
+    listState: LazyListState = rememberLazyListState()
 ) {
     val library by viewModel.allSongs.collectAsState()
     val libraryLoaded by viewModel.libraryLoaded.collectAsState()
@@ -71,7 +70,7 @@ fun SongList(
     fun search(text: String) {
         query = text
         viewModel.setSearchQuery(text)
-        val fieldIndex = (if (title != null) 1 else 0) + (if (missing.isNotEmpty()) 1 else 0)
+        val fieldIndex = if (missing.isNotEmpty()) 1 else 0
         // New results start below the field. While it is on screen, they already do.
         if (listState.firstVisibleItemIndex > fieldIndex) scope.launch { listState.scrollToItem(fieldIndex) }
     }
@@ -80,7 +79,6 @@ fun SongList(
 
     // One list for every state: the search field keeps its place, and so its focus, when the results change.
     LazyColumn(modifier.fillMaxWidth().imePadding(), state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
-        if (title != null) item(key = "title", contentType = "title") { title() }
         if (missing.isNotEmpty()) {
             item(key = "missing", contentType = "missing") {
                 MissingSongsNotice(missing.size, onRemove = viewModel::removeMissingSongs)

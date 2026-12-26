@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
-import com.cybai.musicplayer.ui.ScrollToTopOnTabTap
+import com.cybai.musicplayer.ui.OnTabTap
 import com.cybai.musicplayer.ui.components.EmptyMessage
 import com.cybai.musicplayer.ui.search.SearchField
 import com.cybai.musicplayer.ui.search.SearchLanding
@@ -52,7 +52,7 @@ fun SearchScreen(viewModel: MainViewModel, actions: AppActions) {
     // Kept here so that both are where the user left them after a page is closed.
     val landingState = rememberLazyGridState()
     val resultsState = rememberLazyListState()
-    ScrollToTopOnTabTap(resultsState)
+    OnTabTap { if (search.page.value != null) search.closePage() else resultsState.animateScrollToItem(0) }
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 

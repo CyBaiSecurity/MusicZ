@@ -8,7 +8,6 @@ import com.cybai.musicplayer.data.FileTags
 import com.cybai.musicplayer.data.LibraryScanner
 import com.cybai.musicplayer.data.MusicDatabase
 import com.cybai.musicplayer.data.Playlist
-import com.cybai.musicplayer.data.PlaylistSongCrossRef
 import com.cybai.musicplayer.data.Song
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -41,7 +40,7 @@ class SavedSongTest {
     @Test fun `a missing song that is added again keeps its like and playlists, even after a scan saw the new file`() = runBlocking {
         val liked = db.songDao().insertSong(Song(0, "Hello", "/gone/old.mp3", 1, url, 1, isFavorite = true, isAvailable = false))
         val playlist = db.playlistDao().insertPlaylist(Playlist(name = "Mix"))
-        db.playlistDao().addSongToPlaylist(PlaylistSongCrossRef(playlist, liked))
+        db.playlistDao().addSongs(playlist, listOf(liked))
         val file = file("Hello [dQw4w9WgXcQ]")
         scan()
         db.saveDownload(url, file, info("Hello"))
@@ -56,7 +55,7 @@ class SavedSongTest {
         val auto = file("Another raw name [def]")
         scan()
         val songs = db.songDao().getEverySong().associateBy { it.filePath }
-        db.songDao().updateDetails(songs.getValue(mine.path).id, "My title", "My artist")
+        db.songDao().updateDetails(songs.getValue(mine.path).id, "My title", "My artist", null)
         db.saveDownload("https://example.com/abc", mine, info("raw upload name"))
         db.saveDownload("https://example.com/def", auto, info("Real name"))
         val after = db.songDao().getEverySong().associateBy { it.filePath }
