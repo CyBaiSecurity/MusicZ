@@ -188,8 +188,8 @@ class RecommenderTest {
     }
 
     @Test fun `one skip does not keep a song out of its mood, repeated skips do`() {
-        val songs = (1L..12L).map { song(it, moods = "FOCUS") }
-        fun focus(skips: Int) = home(songs, (1..skips).map { skip(1, it * day) }, mood = Mood.FOCUS).flatMap { it.songs }.map { it.id }
+        val songs = (1L..12L).map { song(it, moods = "FOCUS") } + (13L..60L).map { song(it) }
+        fun focus(skips: Int) = home(songs, (1..skips).map { skip(1, it * day) }).ids("mood_FOCUS")
         assertTrue(1L in focus(1))
         assertFalse(1L in focus(3))
     }
