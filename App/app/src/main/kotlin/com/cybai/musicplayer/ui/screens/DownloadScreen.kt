@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,20 +21,24 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -49,7 +54,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -62,6 +66,7 @@ import com.cybai.musicplayer.worker.DownloadWorker
 import com.cybai.musicplayer.worker.SongLink
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadScreen(viewModel: MainViewModel, actions: AppActions) {
     val status by viewModel.downloadStatus.collectAsState()
@@ -118,64 +123,75 @@ fun DownloadScreen(viewModel: MainViewModel, actions: AppActions) {
         if (status?.state == WorkInfo.State.SUCCEEDED && requestedUrl != null && SongLink.find(text) == requestedUrl) text = ""
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Add music", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+    Scaffold(
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            TopAppBar(
+                title = { Text("Add music") },
+                navigationIcon = {
+                    IconButton(onClick = actions::back) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
             Text(
                 "Paste a link to save a song on this phone.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
 
-        OutlinedTextField(
-            value = text,
-            onValueChange = ::edit,
-            label = { Text("Song link") },
-            singleLine = true,
-            isError = problem != null,
-            shape = MaterialTheme.shapes.medium,
-            trailingIcon = if (text.isNotEmpty()) {
-                { IconButton(onClick = { edit("") }) { Icon(Icons.Default.Close, contentDescription = "Clear link") } }
-            } else null,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrect = false, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { add(text) }),
-            modifier = Modifier.fillMaxWidth()
-        )
+            OutlinedTextField(
+                value = text,
+                onValueChange = ::edit,
+                label = { Text("Song link") },
+                singleLine = true,
+                isError = problem != null,
+                shape = MaterialTheme.shapes.medium,
+                trailingIcon = if (text.isNotEmpty()) {
+                    { IconButton(onClick = { edit("") }) { Icon(Icons.Default.Close, contentDescription = "Clear link") } }
+                } else null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrect = false, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { add(text) }),
+                modifier = Modifier.fillMaxWidth()
+            )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FilledTonalButton(
-                onClick = {
-                    val copied = clipboard.getText()?.text?.trim().orEmpty()
-                    if (copied.isEmpty()) problem = "Nothing to paste. Copy a song link first."
-                    else edit(SongLink.find(copied) ?: copied)
-                },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-            ) {
-                Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Paste")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilledTonalButton(
+                    onClick = {
+                        val copied = clipboard.getText()?.text?.trim().orEmpty()
+                        if (copied.isEmpty()) problem = "Nothing to paste. Copy a song link first."
+                        else edit(SongLink.find(copied) ?: copied)
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Paste")
+                }
+                Button(
+                    onClick = { add(text) },
+                    enabled = text.isNotBlank() && !busy,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add")
+                }
             }
-            Button(
-                onClick = { add(text) },
-                enabled = text.isNotBlank() && !busy,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-            ) {
-                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Add")
-            }
-        }
 
-        val saved = savedTitle
-        val currentProblem = problem
-        when {
-            currentProblem != null -> ErrorMessage(currentProblem)
-            saved != null -> StatusMessage("Already in your songs: $saved", MaterialTheme.colorScheme.primary)
-            starting -> DownloadProgress("Starting", null)
-            else -> status?.let { info -> DownloadStatus(info, onRetry = requestedUrl?.let { url -> { add(url) } }) }
+            val saved = savedTitle
+            val currentProblem = problem
+            when {
+                currentProblem != null -> ErrorMessage(currentProblem)
+                saved != null -> StatusMessage("Already in your songs: $saved", MaterialTheme.colorScheme.primary)
+                starting -> DownloadProgress("Starting", null)
+                else -> status?.let { info -> DownloadStatus(info, onRetry = requestedUrl?.let { url -> { add(url) } }) }
+            }
         }
     }
 }
