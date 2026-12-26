@@ -1,21 +1,28 @@
 package com.cybai.musicplayer.ui
 
+import android.net.Uri
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.ui.graphics.vector.ImageVector
 
-sealed class Screen(val route: String, val title: String, val icon: ImageVector) {
-    object Download : Screen("download", "Download", Icons.Default.Download)
-    object AllSongs : Screen("songs", "Songs", Icons.Default.MusicNote)
-    object Playlists : Screen("playlists", "Playlists", Icons.Default.PlaylistPlay)
-    object Stats : Screen("stats", "Stats", Icons.Default.BarChart)
-    object PlaylistDetail : Screen("playlist_detail/{playlistId}/{playlistName}", "Playlist Detail", Icons.AutoMirrored.Filled.List)
+enum class Tab(val route: String, val title: String, val icon: ImageVector, val selectedIcon: ImageVector) {
+    HOME("home", "Home", Icons.Outlined.Home, Icons.Filled.Home),
+    SONGS("songs", "Songs", Icons.Outlined.MusicNote, Icons.Filled.MusicNote),
+    LIBRARY("playlists", "Library", Icons.Outlined.LibraryMusic, Icons.Filled.LibraryMusic),
+    ADD("download", "Add", Icons.Outlined.AddCircleOutline, Icons.Filled.AddCircle)
 }
 
-val navItems = listOf(
-    Screen.Download,
-    Screen.AllSongs,
-    Screen.Playlists,
-    Screen.Stats
-)
+object Routes {
+    const val STATS = "stats"
+    const val PLAYLIST = "playlist_detail/{playlistId}?name={playlistName}"
+    const val LIKED_SONGS_ID = -1L
+
+    fun playlist(id: Long, name: String) = "playlist_detail/$id?name=${Uri.encode(name)}"
+}

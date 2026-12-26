@@ -2,215 +2,231 @@ package com.cybai.musicplayer.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavController
+import com.cybai.musicplayer.data.Playlist
 import com.cybai.musicplayer.ui.MainViewModel
+import com.cybai.musicplayer.ui.Routes
+import com.cybai.musicplayer.ui.components.ArtworkCollage
+import com.cybai.musicplayer.ui.components.EmptyMessage
+import com.cybai.musicplayer.ui.components.PlaylistNameDialog
+import com.cybai.musicplayer.ui.components.songCountLabel
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlaylistsScreen(viewModel: MainViewModel, navController: NavController) {
+fun PlaylistsScreen(viewModel: MainViewModel, onOpenPlaylist: (Long, String) -> Unit, onOpenStats: () -> Unit) {
     val playlists by viewModel.playlists.collectAsState()
-    val favoriteSongs by viewModel.favoriteSongs.collectAsState()
-    var showDialog by remember { mutableStateOf(false) }
-    var playlistName by remember { mutableStateOf("") }
-    var playlistToDelete by remember { mutableStateOf<com.cybai.musicplayer.data.Playlist?>(null) }
+    val likedSongs by viewModel.favoriteSongs.collectAsState()
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var renamingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var deletingId by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Your Library", fontWeight = FontWeight.Bold) },
-                actions = {
-                    IconButton(onClick = { showDialog = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "Add Playlist")
-                    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item(key = "title") {
+            Text(
+                "Library", style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(16.dp).semantics { heading() }
+            )
+        }
+        item(key = "liked") {
+            LibraryRow(
+                title = "Liked songs",
+                supporting = songCountLabel(likedSongs.size),
+                onClick = { onOpenPlaylist(Routes.LIKED_SONGS_ID, "Liked songs") },
+                leading = {
+                    IconTile(Icons.Default.Favorite, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
                 }
             )
         }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp)
-        ) {
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
-                // Visual Favorites Card
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(100.dp)
-                        .clickable { 
-                            navController.navigate("playlist_detail/-1/Liked%20Songs")
-                        },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        MaterialTheme.colorScheme.primary,
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-                                    )
-                                )
-                            )
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize().padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                modifier = Modifier.size(60.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color.White.copy(alpha = 0.2f)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
-                                }
-                            }
-                            Column(modifier = Modifier.padding(start = 16.dp)) {
-                                Text("Liked Songs", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                                Text("${favoriteSongs.size} songs", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f))
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(24.dp))
-                Text("Playlists", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            if (playlists.isEmpty()) {
-                item {
-                    Text(
-                        "No playlists yet. Create one to organize your music!",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 32.dp)
+        item(key = "stats") {
+            LibraryRow(
+                title = "Listening stats",
+                supporting = "Your most played songs and listening time",
+                onClick = onOpenStats,
+                leading = {
+                    IconTile(
+                        Icons.Default.BarChart,
+                        MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
+            )
+        }
+        item(key = "playlists_header") {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Playlists", style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f).semantics { heading() }
+                )
+                // The empty state has its own create button.
+                if (playlists.isNotEmpty()) {
+                    TextButton(onClick = { creating = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("New playlist")
+                    }
+                }
             }
-
-            items(playlists) { playlist ->
-                var showMenu by remember { mutableStateOf(false) }
-
-                ListItem(
-                    headlineContent = { Text(playlist.name, fontWeight = FontWeight.SemiBold) },
-                    supportingContent = { Text("Playlist") },
-                    leadingContent = {
-                        Box(
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.secondaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                        }
-                    },
-                    trailingContent = {
-                        Box {
-                            IconButton(onClick = { showMenu = true }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "More")
-                            }
-                            DropdownMenu(
-                                expanded = showMenu,
-                                onDismissRequest = { showMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                    onClick = {
-                                        playlistToDelete = playlist
-                                        showMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .padding(vertical = 4.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { 
-                            val encodedName = java.net.URLEncoder.encode(playlist.name, "UTF-8")
-                            navController.navigate("playlist_detail/${playlist.id}/$encodedName")
-                        }
+        }
+        if (playlists.isEmpty()) {
+            item(key = "empty") {
+                EmptyMessage(
+                    Icons.AutoMirrored.Filled.QueueMusic, "No playlists yet", "Group songs for any moment.",
+                    actionLabel = "New playlist", onAction = { creating = true }
                 )
             }
         }
+        items(playlists, key = { it.id }, contentType = { "playlist" }) { playlist ->
+            PlaylistRow(
+                playlist, viewModel,
+                onOpen = { onOpenPlaylist(playlist.id, playlist.name) },
+                onRename = { renamingId = playlist.id },
+                onDelete = { deletingId = playlist.id }
+            )
+        }
     }
 
-    if (showDialog) {
-        AlertDialog(
-            onDismissRequest = { showDialog = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (playlistName.isNotBlank()) {
-                        viewModel.createPlaylist(playlistName)
-                        playlistName = ""
-                        showDialog = false
-                    }
-                }) {
-                    Text("Create")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDialog = false }) {
-                    Text("Cancel")
-                }
-            },
-            title = { Text("New Playlist") },
-            text = {
-                TextField(
-                    value = playlistName,
-                    onValueChange = { playlistName = it },
-                    label = { Text("Playlist Name") }
-                )
-            }
+    if (creating) {
+        PlaylistNameDialog(
+            "New playlist", "Create",
+            onConfirm = { viewModel.createPlaylist(it); creating = false },
+            onDismiss = { creating = false }
         )
     }
-
-    if (playlistToDelete != null) {
+    playlists.find { it.id == renamingId }?.let { playlist ->
+        PlaylistNameDialog(
+            "Rename playlist", "Rename",
+            onConfirm = { viewModel.renamePlaylist(playlist, it); renamingId = null },
+            onDismiss = { renamingId = null },
+            initialName = playlist.name
+        )
+    }
+    playlists.find { it.id == deletingId }?.let { playlist ->
         AlertDialog(
-            onDismissRequest = { playlistToDelete = null },
-            title = { Text("Delete Playlist") },
-            text = { Text("Are you sure you want to delete \"${playlistToDelete?.name}\"? The songs will remain in your library.") },
+            onDismissRequest = { deletingId = null },
+            title = { Text("Delete playlist?") },
+            text = { Text("\"${playlist.name}\" will be deleted. Its songs stay in your library.") },
             confirmButton = {
                 TextButton(
-                    onClick = {
-                        playlistToDelete?.let { viewModel.deletePlaylist(it) }
-                        playlistToDelete = null
-                    },
+                    onClick = { viewModel.deletePlaylist(playlist); deletingId = null },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Delete")
-                }
+                ) { Text("Delete") }
             },
-            dismissButton = {
-                TextButton(onClick = { playlistToDelete = null }) {
-                    Text("Cancel")
+            dismissButton = { TextButton(onClick = { deletingId = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun PlaylistRow(
+    playlist: Playlist,
+    viewModel: MainViewModel,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val songs by remember(playlist.id) { viewModel.getSongsInPlaylist(playlist.id) }.collectAsState(initial = null)
+    var menuOpen by remember { mutableStateOf(false) }
+    LibraryRow(
+        title = playlist.name,
+        supporting = songs?.let { songCountLabel(it.size) }.orEmpty(),
+        onClick = onOpen,
+        leading = { ArtworkCollage(songs.orEmpty(), Modifier.size(56.dp)) },
+        trailing = {
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(
+                        Icons.Default.MoreVert, contentDescription = "More options for ${playlist.name}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                        onClick = { menuOpen = false; onRename() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                        onClick = { menuOpen = false; onDelete() }
+                    )
                 }
             }
-        )
+        }
+    )
+}
+
+@Composable
+private fun LibraryRow(
+    title: String,
+    supporting: String,
+    onClick: () -> Unit,
+    leading: @Composable () -> Unit,
+    trailing: @Composable () -> Unit = {}
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 72.dp)
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        leading()
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(supporting, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        trailing()
+    }
+}
+
+@Composable
+private fun IconTile(icon: ImageVector, background: Color, tint: Color) {
+    Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.small).background(background), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = tint)
     }
 }
