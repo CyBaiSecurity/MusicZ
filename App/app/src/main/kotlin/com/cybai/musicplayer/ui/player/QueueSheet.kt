@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.cybai.musicplayer.data.Song
 import com.cybai.musicplayer.playback.MusicController
+import com.cybai.musicplayer.playback.queueId
+import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
 import com.cybai.musicplayer.ui.components.SongRow
 import kotlinx.coroutines.CoroutineScope
@@ -69,11 +71,10 @@ internal fun QueueSheet(
     song: Song,
     viewModel: MainViewModel,
     onDismiss: () -> Unit,
-    onShowMenu: (Song) -> Unit,
-    showMessage: (String) -> Unit
+    actions: AppActions
 ) {
     PlayerSheet(visible, "Queue", onDismiss, subtitle = "Drag the handle to reorder, swipe to remove") {
-        QueueList(song, viewModel, onShowMenu, showMessage)
+        QueueList(song, viewModel, actions)
     }
 }
 
@@ -196,14 +197,21 @@ private class QueueListState(
         controller.moveQueueItem(from, to)
     }
 
-    fun remove(key: Long): Boolean {
+    /** Returns what puts it back, or null when it was already gone. */
+    fun remove(key: Long): (() -> Unit)? {
         if (!playerMatches()) sync()
         val index = synced.indexOfFirst { it.key == key }
-        if (index < 0) return false
+        val item = controller.queue.value.getOrNull(index) ?: return null
+        val others = controller.queue.value.mapNotNullTo(HashSet()) { it.queueId } - setOfNotNull(item.queueId)
         synced = synced.filterNot { it.key == key }
         entries = entries.filterNot { it.key == key }
         controller.removeQueueItem(index)
-        return true
+        return {
+            // Not into another queue that was started in the meantime.
+            val now = controller.queue.value
+            val isSameQueue = if (others.isEmpty()) now.isEmpty() else now.any { it.queueId in others }
+            if (isSameQueue) controller.insertQueueItem(index, item)
+        }
     }
 
     fun play(key: Long) {
@@ -215,7 +223,7 @@ private class QueueListState(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun QueueList(song: Song, viewModel: MainViewModel, onShowMenu: (Song) -> Unit, showMessage: (String) -> Unit) {
+private fun QueueList(song: Song, viewModel: MainViewModel, actions: AppActions) {
     val controller = viewModel.musicController
     val queue by controller.queue.collectAsState()
     val reportedIndex by controller.currentIndex.collectAsState()
@@ -266,7 +274,10 @@ private fun QueueList(song: Song, viewModel: MainViewModel, onShowMenu: (Song) -
             val lifted = state.isLifted(entry.key)
             val rowSong = songsById[entry.mediaId]
                 ?: Song(title = titles[entry.mediaId].orEmpty(), filePath = "", durationMs = 0, sourceUrl = "", dateAdded = 0)
-            val remove = { if (state.remove(entry.key)) showMessage("Removed from queue") }
+            val remove = {
+                val undo = state.remove(entry.key)
+                if (undo != null) actions.showMessage("Removed from queue", "Undo", undo)
+            }
             QueueRow(
                 rowSong,
                 isCurrent = entry.key == currentKey,
@@ -274,7 +285,7 @@ private fun QueueList(song: Song, viewModel: MainViewModel, onShowMenu: (Song) -
                 state = state,
                 entryKey = entry.key,
                 onRemove = remove,
-                onMenu = { onShowMenu(rowSong) },
+                onMenu = { actions.showMenu(rowSong) },
                 modifier = Modifier
                     .then(if (lifted) Modifier.zIndex(1f) else Modifier.animateItemPlacement())
                     .graphicsLayer {

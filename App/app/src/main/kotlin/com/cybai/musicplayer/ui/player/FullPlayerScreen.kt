@@ -146,7 +146,7 @@ internal fun FullPlayerScreen(
                 )
             }
         }
-        QueueSheet(sheet == OpenSheet.QUEUE, song, viewModel, closeSheet, onShowMenu, showMessage)
+        QueueSheet(sheet == OpenSheet.QUEUE, song, viewModel, closeSheet, actions)
         SleepTimerSheet(sheet == OpenSheet.SLEEP_TIMER, viewModel.musicController, closeSheet, showMessage)
     }
 }
