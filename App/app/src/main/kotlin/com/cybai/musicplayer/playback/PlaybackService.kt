@@ -6,6 +6,10 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -22,11 +26,13 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.cybai.musicplayer.MainActivity
+import com.cybai.musicplayer.R
 import com.cybai.musicplayer.data.MusicDatabase
 import com.cybai.musicplayer.data.Song
 import com.cybai.musicplayer.recommend.RecommendationRepository
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -62,12 +68,16 @@ class PlaybackService : MediaSessionService() {
 
     private var failuresInARow = 0
     private var autoplayJob: Job? = null
+    /** Songs started since the player opened, oldest first, each one once. */
+    private val heard = LinkedHashSet<Long>()
     /** Empty while not shuffled. */
     private var orderBeforeShuffle: List<Long?> = emptyList()
 
     private val queueFile by lazy { QueueFile(filesDir) }
     /** False until this player has had songs. Before that, its empty queue must not replace the saved one. */
     private var ownsSavedQueue = false
+    private lateinit var restoreJob: Job
+    private var startedByButton = false
 
     private var sleepJob: Job? = null
     private var sleepDeadline = 0L
@@ -97,7 +107,7 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(openApp)
             .setCallback(SessionCallback())
             .build()
-        serviceScope.launch { restoreQueue() }
+        restoreJob = serviceScope.launch { restoreQueue() }
     }
 
     private inner class PlayerListener : Player.Listener {
@@ -126,6 +136,8 @@ class PlaybackService : MediaSessionService() {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val auto = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
             finishListen(reachedEnd = auto, movedOnByChoice = !auto)
+            // Also songs skipped while they were still loading.
+            if (player.playWhenReady) rememberHeard(mediaItem)
             if (player.isPlaying) {
                 playingSince = SystemClock.elapsedRealtime()
                 beginListen()
@@ -163,6 +175,13 @@ class PlaybackService : MediaSessionService() {
         val songId = item?.mediaId?.toLongOrNull()
         listen = songId?.let { Listen(it, System.currentTimeMillis(), player.duration.takeIf { ms -> ms > 0 } ?: item.libraryDurationMs) }
         playCounted = false
+        rememberHeard(item)
+    }
+
+    private fun rememberHeard(item: MediaItem?) {
+        val songId = item?.mediaId?.toLongOrNull() ?: return
+        heard.remove(songId)
+        heard.add(songId)
     }
 
     private fun startTicking() {
@@ -232,9 +251,6 @@ class PlaybackService : MediaSessionService() {
     private fun isOnLastItem() = player.repeatMode == Player.REPEAT_MODE_OFF &&
         player.mediaItemCount > 0 && player.currentMediaItemIndex == player.mediaItemCount - 1
 
-    private fun queuedSongIds() =
-        (0 until player.mediaItemCount).mapNotNullTo(HashSet()) { player.getMediaItemAt(it).mediaId.toLongOrNull() }
-
     private fun removeAutoplaySongs() {
         autoplayJob?.cancel()
         for (i in player.mediaItemCount - 1 downTo player.currentMediaItemIndex + 1) {
@@ -252,7 +268,7 @@ class PlaybackService : MediaSessionService() {
         val played = (player.currentMediaItemIndex downTo 0).mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
         autoplayJob = serviceScope.launch {
             val song = played.firstNotNullOfOrNull { database.songDao().getSongById(it) }
-            val picks = song?.let { pickAutoplaySongs(it, played) }.orEmpty()
+            val picks = song?.let { pickAutoplaySongs(it) }.orEmpty()
 
             // The user may have changed the queue in the meantime.
             if (!isOnLastItem() || player.currentMediaItem?.queueId != current.queueId) return@launch
@@ -270,15 +286,18 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /** Songs that are not in the queue yet, then ones not heard lately, so a small library plays on. */
-    private suspend fun pickAutoplaySongs(song: Song, played: List<Long>): List<Song> {
-        val fresh = recommendations.radio(song, queuedSongIds(), AUTOPLAY_COUNT)
+    /** Songs not heard yet, then ones not heard lately, so a small library plays on. */
+    private suspend fun pickAutoplaySongs(song: Song): List<Song> {
+        val queue = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId.toLongOrNull() }
+        val current = player.currentMediaItemIndex
+        val exclude = AutoplayExclusions.heardOrComing(queue, current, heard)
+        val fresh = recommendations.radio(song, exclude, AUTOPLAY_COUNT)
         if (fresh.size >= AUTOPLAY_COUNT) return fresh
         val librarySize = database.songDao().getAllSongsOnce().count { !it.notInterested }
         // Every song failed in a row: going round again would never end.
         if (failuresInARow >= librarySize) return fresh
-        val exclude = AutoplayRepeats.tooRecent(played, librarySize) + fresh.map { it.id }
-        return fresh + recommendations.radio(song, exclude, AUTOPLAY_COUNT - fresh.size)
+        val tooRecent = AutoplayExclusions.tooRecent(queue.getOrNull(current), heard, librarySize)
+        return fresh + recommendations.radio(song, tooRecent + fresh.map { it.id }, AUTOPLAY_COUNT - fresh.size)
     }
 
     private fun applyShuffleMode() {
@@ -351,6 +370,27 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
+    /** Android ends the app when a service started by a button never shows a notification, even with nothing to play. */
+    private fun answerButtonWithoutMusic() {
+        if (!startedByButton) return
+        startedByButton = false
+        NotificationManagerCompat.from(this).createNotificationChannel(
+            NotificationChannelCompat.Builder(NOTHING_TO_PLAY_CHANNEL, NotificationManagerCompat.IMPORTANCE_LOW)
+                .setName(getString(R.string.app_name)).build()
+        )
+        val notification = NotificationCompat.Builder(this, NOTHING_TO_PLAY_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(getString(R.string.app_name))
+            .build()
+        try {
+            startForeground(NOTHING_TO_PLAY_ID, notification)
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        } catch (e: IllegalStateException) {
+            // Android refuses this in the background unless a button has just started the service.
+            Log.w(TAG, "Could not answer the play button", e)
+        }
+    }
+
     // endregion
     // region Sleep timer
 
@@ -406,15 +446,43 @@ class PlaybackService : MediaSessionService() {
 
         override fun onAddMediaItems(
             mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: List<MediaItem>
-        ): ListenableFuture<List<MediaItem>> = Futures.immediateFuture(
-            mediaItems.map { item ->
+        ): ListenableFuture<List<MediaItem>> {
+            val playable = mediaItems.mapNotNull { item ->
                 val uri = item.requestMetadata.mediaUri
-                if (item.localConfiguration != null || uri == null) item else item.buildUpon().setUri(uri).build()
+                if (item.localConfiguration != null) item else uri?.let { item.buildUpon().setUri(it).build() }
             }
-        )
+            // Refused, not empty: an empty list would clear the queue. A voice search carries only words, for example.
+            return if (playable.isEmpty() && mediaItems.isNotEmpty()) Futures.immediateFailedFuture(UnsupportedOperationException())
+            else Futures.immediateFuture(playable)
+        }
+
+        /** Play was pressed on a headset or an old notification while the player was empty. */
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val result = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            serviceScope.launch {
+                restoreJob.join()
+                if (player.mediaItemCount == 0) {
+                    answerButtonWithoutMusic()
+                    result.setException(UnsupportedOperationException("No saved queue"))
+                } else {
+                    val items = List(player.mediaItemCount) { player.getMediaItemAt(it) }
+                    result.set(
+                        MediaSession.MediaItemsWithStartPosition(items, player.currentMediaItemIndex, player.currentPosition)
+                    )
+                }
+            }
+            return result
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) startedByButton = true
+        return super.onStartCommand(intent, flags, startId)
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val active = player.playWhenReady && player.mediaItemCount > 0 &&
@@ -441,6 +509,8 @@ class PlaybackService : MediaSessionService() {
         private const val AUTOPLAY_COUNT = 10
         /** Older Android versions allow 999 values in one query. */
         private const val MAX_IDS_PER_QUERY = 900
+        private const val NOTHING_TO_PLAY_CHANNEL = "nothing_to_play"
+        private const val NOTHING_TO_PLAY_ID = 7301
 
         val SLEEP_TIMER_COMMAND = SessionCommand("com.cybai.musicplayer.SLEEP_TIMER", Bundle.EMPTY)
         /** Command argument. Zero turns the timer off. */

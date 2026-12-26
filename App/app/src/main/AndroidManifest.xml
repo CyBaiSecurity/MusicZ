@@ -39,6 +39,15 @@
             </intent-filter>
         </service>
 
+        <!-- Play on a headset after the app was closed. -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <!-- Used by DownloadWorker while a song is being added. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
