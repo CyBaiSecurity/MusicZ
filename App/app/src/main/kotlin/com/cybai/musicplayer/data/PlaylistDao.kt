@@ -23,13 +23,19 @@ interface PlaylistDao {
     @Query("""
         SELECT songs.* FROM songs 
         INNER JOIN playlist_songs ON songs.id = playlist_songs.songId 
-        WHERE playlist_songs.playlistId = :playlistId
+        WHERE playlist_songs.playlistId = :playlistId AND songs.isAvailable = 1
     """)
     fun getSongsInPlaylist(playlistId: Long): Flow<List<Song>>
 
-    @Query("SELECT COUNT(*) FROM playlist_songs WHERE playlistId = :playlistId")
+    @Query("SELECT COUNT(*) FROM playlist_songs INNER JOIN songs ON songs.id = playlist_songs.songId WHERE playlistId = :playlistId AND songs.isAvailable = 1")
     fun getSongCount(playlistId: Long): Flow<Int>
     
     @Query("DELETE FROM playlist_songs WHERE songId = :songId")
     suspend fun deleteSongFromAllPlaylists(songId: Long)
+
+    @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId")
+    suspend fun removeAllSongsFromPlaylist(playlistId: Long)
+
+    @Query("UPDATE playlists SET name = :name WHERE id = :playlistId")
+    suspend fun renamePlaylist(playlistId: Long, name: String)
 }
