@@ -135,6 +135,7 @@ private fun Pages(navController: NavHostController, viewModel: MainViewModel, ac
 
 @Composable
 private fun BottomTabs(navController: NavHostController) {
+    val tabTaps = LocalTabTaps.current
     // Read so that the tabs follow every page change.
     val entry = navController.currentBackStackEntryAsState().value
     val openTab = remember(entry) { navController.openTab() }
@@ -143,7 +144,7 @@ private fun BottomTabs(navController: NavHostController) {
             val selected = tab == openTab
             NavigationBarItem(
                 selected = selected,
-                onClick = { navController.switchTo(tab) },
+                onClick = { if (!navController.switchTo(tab)) tabTaps.tryEmit(Unit) },
                 icon = { Icon(if (selected) tab.selectedIcon else tab.icon, contentDescription = null) },
                 label = { Text(tab.title) }
             )
@@ -154,18 +155,21 @@ private fun BottomTabs(navController: NavHostController) {
 /** Home is always at the bottom of the stack, with at most one other tab above it. */
 private fun NavHostController.openTab(): Tab = Tab.entries.firstOrNull { it != Tab.HOME && isOnStack(it.route) } ?: Tab.HOME
 
-private fun NavHostController.switchTo(tab: Tab) {
+/** False when the first page of [tab] is already on screen. */
+private fun NavHostController.switchTo(tab: Tab): Boolean =
     when (tab) {
         // From a page inside the tab, back to its first page.
         openTab() -> popBackStack(tab.route, inclusive = false)
         Tab.HOME -> popBackStack(Tab.HOME.route, inclusive = false, saveState = true)
-        else -> navigate(tab.route) {
-            popUpTo(graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+        else -> {
+            navigate(tab.route) {
+                popUpTo(graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+            true
         }
     }
-}
 
 private fun NavHostController.isOnStack(route: String) = try {
     getBackStackEntry(route)

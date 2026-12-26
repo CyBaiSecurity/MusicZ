@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel as screenViewModel
 import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
+import com.cybai.musicplayer.ui.ScrollToTopOnTabTap
 import com.cybai.musicplayer.ui.library.LibraryFilter
 import com.cybai.musicplayer.ui.library.LibraryViewModel
 import com.cybai.musicplayer.ui.library.PlaylistList
@@ -43,6 +44,7 @@ fun LibraryScreen(viewModel: MainViewModel, actions: AppActions) {
     // Kept here so that each list stays where it was when the other one is shown.
     val playlistState = rememberLazyListState()
     val songState = rememberLazyListState()
+    ScrollToTopOnTabTap(if (filter == LibraryFilter.PLAYLISTS) playlistState else songState)
     // The title makes room while scrolling, which matters on short screens. The filters stay.
     val titleScroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
 

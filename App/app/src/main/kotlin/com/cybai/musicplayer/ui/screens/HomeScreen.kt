@@ -58,6 +58,7 @@ import com.cybai.musicplayer.mood.Mood
 import com.cybai.musicplayer.recommend.HomeSection
 import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
+import com.cybai.musicplayer.ui.ScrollToTopOnTabTap
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -81,6 +82,7 @@ fun HomeScreen(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    ScrollToTopOnTabTap(listState)
     val fade = remember { Animatable(1f) }
     var fadeJob by remember { mutableStateOf<Job?>(null) }
     // While set, the old content stays up and fades out as the new picks are computed.

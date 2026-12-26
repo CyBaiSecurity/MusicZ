@@ -52,3 +52,10 @@ Data flow: screen -> `MainViewModel` or `MusicController` -> database or `Playba
 - Home must not move while music plays: keep recomputing rules inside `HomeFeed`.
 - Room tests use Robolectric with `application = Application::class`, or yt-dlp starts in the test.
 - Machine limits: one emulator at a time, and stop it and Gradle when finished.
+
+## Known gaps
+
+- After a song's title or moods are edited, Home can reorder once: `HomeFeed` starts over while that song is analysed.
+- `MoodLexicon` knows few Bisaya words, so those songs lean on sound analysis.
+- On Android 12+ the service may stop after it skips a missing file in the background. Needs a real phone to confirm.
+- A livestream link never finishes downloading, and there is no cancel button yet.

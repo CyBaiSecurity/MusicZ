@@ -75,6 +75,10 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND songId = :songId")
     suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long)
 
+    /** Puts [to] in every playlist that has [from], at the same place. */
+    @Query("INSERT OR IGNORE INTO playlist_songs (playlistId, songId, position) SELECT playlistId, :to, position FROM playlist_songs WHERE songId = :from")
+    suspend fun copyPlaces(from: Long, to: Long)
+
     @Query("DELETE FROM playlist_songs WHERE songId = :songId")
     suspend fun deleteSongFromAllPlaylists(songId: Long)
 

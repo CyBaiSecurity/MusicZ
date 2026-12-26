@@ -26,6 +26,15 @@ object SongLink {
         return !isYouTube(uri) || youTubeId(uri) != null
     }
 
+    /**
+     * What yt-dlp names the file. Other sites may use the same id for different songs, such as "01" for every
+     * "01.mp3", so those also get a short mark made from the link.
+     */
+    fun fileNameTemplate(url: String): String {
+        val mark = if (parse(url)?.let(::youTubeId) != null) "" else "-" + Integer.toHexString((find(url) ?: url).hashCode())
+        return "%(title).150B [%(id).60B$mark].%(ext)s"
+    }
+
     fun findSaved(url: String, songs: List<Song>): Song? {
         val wanted = find(url) ?: url
         return songs.find { it.sourceUrl == wanted || find(it.sourceUrl) == wanted }

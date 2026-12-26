@@ -13,6 +13,9 @@ interface PlayEventDao {
     @Query("SELECT * FROM play_events WHERE startedAt >= :since ORDER BY startedAt DESC")
     suspend fun eventsSinceOnce(since: Long): List<PlayEvent>
 
+    @Query("UPDATE play_events SET songId = :to WHERE songId = :from")
+    suspend fun moveToSong(from: Long, to: Long)
+
     @Query("DELETE FROM play_events WHERE songId = :songId")
     suspend fun deleteForSong(songId: Long)
 
