@@ -10,11 +10,12 @@ A music player for Android that learns what you like. Your songs are saved on yo
 
 ## What's new in 2.0
 
-- **Home picks songs for you**, based on what you play, like and skip. Many picks tell you why they are there.
-- **Moods:** tap Relax, Workout, Party, Focus and more to hear songs that fit. You can correct a song's moods.
+- **Home picks songs for you**, based on what you play, like and skip.
+- **Moods:** tap Relax, Workout, Party and more to hear songs that fit.
+- **Search** finds songs, artists and playlists as you type.
 - **Music keeps going.** When your list ends, similar songs follow. You can also start a radio from any song.
-- **New player:** drag songs to reorder what plays next, set a sleep timer, or swipe to change songs.
-- **Likes, search and sorting** make songs quicker to find. You can also fix a song's title and artist.
+- **Your queue is still there** when you come back. Drag songs to reorder them, and undo if you remove one by mistake.
+- **Sleep timer, likes and sorting**, plus you can fix a song's title and artist.
 - **Your songs and playlists stay safe** when you update from 1.0.
 
 ## Install it on your phone
@@ -27,7 +28,7 @@ You need Android 8 or newer, and a computer with [Android Studio](https://develo
 
 ## Use it
 
-1. Open **Add**, paste a song link and tap **Add**. This step needs internet.
+1. Open **Library**, tap **+**, paste a song link and tap **Add**. This step needs internet.
 2. Play a few songs and like the ones you enjoy. Home gets better as you listen.
 
 If adding a song says the site is blocking requests, wait a while and try again.
