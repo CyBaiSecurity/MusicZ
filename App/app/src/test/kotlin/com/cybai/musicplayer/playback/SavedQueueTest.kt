@@ -12,7 +12,7 @@ class SavedQueueTest {
     @get:Rule val folder = TemporaryFolder()
 
     private val queue = SavedQueue(
-        listOf(Entry(1), Entry(2), Entry(3), Entry(2), Entry(4, autoplay = true)),
+        listOf(Entry(1), Entry(2), Entry(3, radio = true), Entry(2), Entry(4, autoplay = true)),
         currentIndex = 3, positionMs = 61_000, title = "Relax mix", repeatMode = 2
     )
 
@@ -36,7 +36,7 @@ class SavedQueueTest {
     @Test fun `damaged text is no queue`() {
         val text = queue.encode()
         for (length in text.indices) assertNull(SavedQueue.decode(text.take(length)))
-        assertNull(SavedQueue.decode(text.replace("1 2 3", "1 x 3")))
+        assertNull(SavedQueue.decode(text.replace("1 2 3r", "1 x 3r")))
         assertNull(SavedQueue.decode(queue.copy(currentIndex = 5).encode()))
         assertNull(SavedQueue.decode(queue.copy(currentIndex = -1).encode()))
         assertNull(SavedQueue.decode(queue.copy(positionMs = -1).encode()))

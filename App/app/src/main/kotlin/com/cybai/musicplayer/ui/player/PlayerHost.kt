@@ -37,6 +37,10 @@ class PlayerState(open: Boolean = false) {
     var lastSong by mutableStateOf<Song?>(null)
         private set
 
+    /** Whether the queue covers the player, so messages can stay clear of its buttons. */
+    var isUpNextShown by mutableStateOf(false)
+        internal set
+
     val isShown: Boolean get() = isOpen && song != null && pagesReady
 
     fun open() { isOpen = true }
@@ -80,6 +84,6 @@ fun PlayerHost(player: PlayerState, viewModel: MainViewModel, actions: AppAction
         exit = slideOutVertically(tween(260)) { it }
     ) {
         BackHandler(onBack = player::close)
-        player.lastSong?.let { FullPlayerScreen(it, viewModel, actions, onDismiss = player::close) }
+        player.lastSong?.let { FullPlayerScreen(it, viewModel, actions, onDismiss = player::close, onUpNextShown = { shown -> player.isUpNextShown = shown }) }
     }
 }

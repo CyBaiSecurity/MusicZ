@@ -1,6 +1,7 @@
 package com.cybai.musicplayer.ui.player
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -35,10 +36,15 @@ class PlayerLogicTest {
         assertEquals(-1, currentQueueIndex(ids, 0, "z"))
     }
 
-    @Test fun `muted text is readable on every tint`() {
-        for (hue in 0..360 step 5) for (saturation in listOf(0f, 0.5f, 1f)) {
-            assertTrue(contrast(Color(0xFFA5B0A8), safeTint(hue.toFloat(), saturation, dark = true)) >= 4.5f)
-            assertTrue(contrast(Color(0xFF4B564E), safeTint(hue.toFloat(), saturation, dark = false)) >= 4.5f)
+    @Test fun `text is readable in the colours of every cover`() {
+        for (dark in listOf(true, false)) for (hue in 0..360 step 5) for (saturation in listOf(0f, 0.5f, 1f)) {
+            val text = if (dark) Color(0xFFEDF3EE) else Color(0xFF141A16)
+            val colors = colorsFor(ArtworkHue(hue.toFloat(), saturation), dark)
+            // Nothing is written on the brightest part, at the top, except icons.
+            assertTrue(contrast(text, colors.top) >= 4.5f)
+            for (background in listOf(colors.bar, colors.sheet, colors.bottom)) {
+                assertTrue(contrast(mutedOn(text).compositeOver(background), background) >= 4.5f)
+            }
         }
     }
 

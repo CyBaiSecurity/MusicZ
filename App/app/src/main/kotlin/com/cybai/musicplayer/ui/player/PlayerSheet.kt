@@ -53,6 +53,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
@@ -120,12 +121,26 @@ internal fun rememberDismissDrag(onDismiss: () -> Unit): DismissDrag {
     return remember { DismissDrag(scope) { dismiss() } }
 }
 
+/** Drag down to close. [onSwipeUp] runs after a drag the other way. */
 @Composable
-internal fun Modifier.dismissHandle(drag: DismissDrag): Modifier = draggable(
-    rememberDraggableState { drag.dragBy(it) }, Orientation.Vertical,
-    onDragStarted = { drag.start() },
-    onDragStopped = { drag.release(it) }
-)
+internal fun Modifier.dismissHandle(drag: DismissDrag, onSwipeUp: (() -> Unit)? = null): Modifier {
+    val swipeUpDistance = with(LocalDensity.current) { 48.dp.toPx() }
+    val pulled = remember { floatArrayOf(0f) }
+    return draggable(
+        rememberDraggableState { delta ->
+            val unused = delta - drag.dragBy(delta)
+            pulled[0] = if (delta > 0f) 0f else pulled[0] + unused
+        },
+        Orientation.Vertical,
+        onDragStarted = {
+            pulled[0] = 0f
+            drag.start()
+        },
+        onDragStopped = { velocity ->
+            if (onSwipeUp != null && pulled[0] < -swipeUpDistance) onSwipeUp() else drag.release(velocity)
+        }
+    )
+}
 
 /**
  * Bottom sheet drawn inside the player. A Material sheet opens its own window, which would cover the

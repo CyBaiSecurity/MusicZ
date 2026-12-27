@@ -79,6 +79,7 @@ private enum class MenuPage { ACTIONS, PLAYLISTS, NEW_PLAYLIST, MOODS, EDIT, DEL
 
 /**
  * Bottom sheet for one song plus the dialogs it opens.
+ * [startAtPlaylists] opens straight at "Add to playlist".
  * [playlistId] is set when opened from a real playlist, to offer "Remove from this playlist".
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -86,11 +87,12 @@ private enum class MenuPage { ACTIONS, PLAYLISTS, NEW_PLAYLIST, MOODS, EDIT, DEL
 fun SongMenu(
     song: Song,
     playlistId: Long?,
+    startAtPlaylists: Boolean,
     viewModel: MainViewModel,
     actions: AppActions,
     onDismiss: () -> Unit
 ) {
-    var page by rememberSaveable(song.id) { mutableStateOf(MenuPage.ACTIONS) }
+    var page by rememberSaveable(song.id) { mutableStateOf(if (startAtPlaylists) MenuPage.PLAYLISTS else MenuPage.ACTIONS) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 

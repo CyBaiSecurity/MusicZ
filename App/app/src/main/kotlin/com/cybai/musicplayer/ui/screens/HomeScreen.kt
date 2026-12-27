@@ -13,20 +13,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Mood
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,26 +44,31 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import com.cybai.musicplayer.data.Song
 import com.cybai.musicplayer.mood.Mood
 import com.cybai.musicplayer.recommend.HomeSection
+import com.cybai.musicplayer.recommend.SectionStyle
 import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
 import com.cybai.musicplayer.ui.ScrollToTopOnTabTap
+import com.cybai.musicplayer.ui.components.ChoiceChip
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Calendar
 
 private data class HomeContent(val sections: List<HomeSection>?, val mood: Mood?)
 
@@ -109,16 +114,34 @@ fun HomeScreen(
         }
     }
 
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    val queueTitle by viewModel.musicController.queueTitle.collectAsState()
+    val isPlaying by viewModel.musicController.isPlaying.collectAsState()
+    val chipsStuck by remember { derivedStateOf { listState.firstVisibleItemIndex >= CHIPS_INDEX } }
+    val glow = MaterialTheme.colorScheme.primaryContainer
+    LazyColumn(
+        state = listState, contentPadding = PaddingValues(bottom = 24.dp),
+        modifier = Modifier.fillMaxSize()
+            .drawBehind {
+                // Gone by the time the chips stick to the top, where they need a plain background.
+                val header = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 } ?: return@drawBehind
+                val left = 1f - (listState.firstVisibleItemScrollOffset.toFloat() / header.size.coerceAtLeast(1)).coerceIn(0f, 1f)
+                val height = 260.dp.toPx()
+                drawRect(
+                    Brush.verticalGradient(listOf(glow.copy(alpha = left), glow.copy(alpha = 0f)), endY = height),
+                    size = Size(size.width, height)
+                )
+            }
+            .statusBarsPadding()
+    ) {
         item(key = "header") {
             HomeHeader(
                 onRefresh = if (content.sections.isNullOrEmpty()) null else ({ changePicks(viewModel::refreshHome) }),
-                onOpenStats = actions::openStats
+                onOpenStats = actions::openStats, onAddMusic = actions::openAddMusic
             )
         }
         if (!libraryEmpty) {
             stickyHeader(key = "moods") {
-                MoodChips(selected = mood, onSelect = { changePicks { viewModel.selectMood(it) } })
+                MoodChips(selected = mood, solid = chipsStuck, onSelect = { changePicks { viewModel.selectMood(it) } })
             }
         }
         val shown = content.sections
@@ -146,7 +169,11 @@ fun HomeScreen(
                     HomeSectionView(
                         section = section,
                         currentSongId = currentSongId,
-                        onPlay = { index -> viewModel.musicController.playSongs(section.songs, index, section.title) },
+                        onPlay = { index ->
+                            if (section.style == SectionStyle.MIX && queueTitle == section.title) viewModel.musicController.togglePlayPause()
+                            else viewModel.musicController.playSongs(section.songs, index, section.title)
+                        },
+                        isPlaying = isPlaying && queueTitle == section.title,
                         onShowMenu = actions::showMenu,
                         modifier = Modifier.graphicsLayer { alpha = fade.value }
                     )
@@ -157,19 +184,17 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeHeader(onRefresh: (() -> Unit)?, onOpenStats: () -> Unit) {
-    var hour by remember { mutableIntStateOf(currentHour()) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    // The app can stay open for days, so the greeting is checked again on every return.
-    LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { hour = currentHour() } }
-
+private fun HomeHeader(onRefresh: (() -> Unit)?, onOpenStats: () -> Unit, onAddMusic: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            greeting(hour),
-            style = MaterialTheme.typography.headlineMedium,
+            buildAnnotatedString {
+                append("Music")
+                withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append("Z") }
+            },
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f).semantics { heading() }
         )
@@ -177,21 +202,12 @@ private fun HomeHeader(onRefresh: (() -> Unit)?, onOpenStats: () -> Unit) {
             IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, contentDescription = "Refresh picks") }
         }
         IconButton(onClick = onOpenStats) { Icon(Icons.Default.BarChart, contentDescription = "Listening stats") }
+        IconButton(onClick = onAddMusic) { Icon(Icons.Default.Add, contentDescription = "Add music") }
     }
 }
 
-private fun currentHour() = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-
-private fun greeting(hour: Int) = when (hour) {
-    in 5..11 -> "Good morning"
-    in 12..16 -> "Good afternoon"
-    in 17..22 -> "Good evening"
-    else -> "Up late?"
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MoodChips(selected: Mood?, onSelect: (Mood) -> Unit) {
+private fun MoodChips(selected: Mood?, solid: Boolean, onSelect: (Mood) -> Unit) {
     val state = rememberLazyListState()
     LaunchedEffect(selected) {
         val index = selected?.ordinal ?: return@LaunchedEffect
@@ -206,22 +222,12 @@ private fun MoodChips(selected: Mood?, onSelect: (Mood) -> Unit) {
     }
     LazyRow(
         state = state,
-        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background),
+        modifier = Modifier.fillMaxWidth().background(if (solid) MaterialTheme.colorScheme.background else Color.Transparent),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(Mood.entries, key = { it.name }) { mood ->
-            FilterChip(
-                selected = mood == selected,
-                onClick = { onSelect(mood) },
-                label = { Text(mood.label) },
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    labelColor = MaterialTheme.colorScheme.onSurface,
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                )
-            )
+            ChoiceChip(mood.label, selected = mood == selected, onClick = { onSelect(mood) })
         }
     }
 }

@@ -29,6 +29,7 @@ import com.cybai.musicplayer.MainActivity
 import com.cybai.musicplayer.R
 import com.cybai.musicplayer.data.MusicDatabase
 import com.cybai.musicplayer.data.Song
+import com.cybai.musicplayer.recommend.RadioTuning
 import com.cybai.musicplayer.recommend.RecommendationRepository
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -69,6 +70,7 @@ class PlaybackService : MediaSessionService() {
 
     private var failuresInARow = 0
     private var autoplayJob: Job? = null
+    private var tuning = RadioTuning.ALL
     /** Songs started since the player opened, oldest first, each one once. */
     private val heard = LinkedHashSet<Long>()
     /** Empty while not shuffled. */
@@ -82,6 +84,8 @@ class PlaybackService : MediaSessionService() {
 
     private var sleepJob: Job? = null
     private var sleepDeadline = 0L
+    /** Wall-clock, zero when off. */
+    private var sleepEndsAt = 0L
 
     /** Two things set the volume; [applyVolume] multiplies them. */
     private var sleepFade = 1f
@@ -287,7 +291,7 @@ class PlaybackService : MediaSessionService() {
         val played = (player.currentMediaItemIndex downTo 0).mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
         autoplayJob = serviceScope.launch {
             val song = played.firstNotNullOfOrNull { database.songDao().getSongById(it) }
-            val picks = song?.let { pickAutoplaySongs(it) }.orEmpty()
+            val picks = song?.let { pickAutoplaySongs(it, queuedIds()) }.orEmpty()
 
             // The user may have changed the queue in the meantime.
             if (!isOnLastItem() || player.currentMediaItem?.queueId != current.queueId) return@launch
@@ -306,17 +310,41 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** Songs not heard yet, then ones not heard lately, so a small library plays on. */
-    private suspend fun pickAutoplaySongs(song: Song): List<Song> {
-        val queue = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId.toLongOrNull() }
+    private suspend fun pickAutoplaySongs(song: Song, queue: List<Long?>, count: Int = AUTOPLAY_COUNT): List<Song> {
         val current = player.currentMediaItemIndex
         val exclude = AutoplayExclusions.heardOrComing(queue, current, heard)
-        val fresh = recommendations.radio(song, exclude, AUTOPLAY_COUNT)
-        if (fresh.size >= AUTOPLAY_COUNT) return fresh
+        val fresh = recommendations.radio(song, exclude, count, tuning)
+        if (fresh.size >= count) return fresh
         val librarySize = database.songDao().getAllSongsOnce().count { !it.notInterested }
         // Every song failed in a row: going round again would never end.
         if (failuresInARow >= librarySize) return fresh
         val tooRecent = AutoplayExclusions.tooRecent(queue.getOrNull(current), heard, librarySize)
-        return fresh + recommendations.radio(song, tooRecent + fresh.map { it.id }, AUTOPLAY_COUNT - fresh.size)
+        val coming = queue.drop(current).filterNotNull()
+        return fresh + recommendations.radio(song, tooRecent + coming + fresh.map { it.id }, count - fresh.size, tuning)
+    }
+
+    private fun queuedIds() = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId.toLongOrNull() }
+
+    /** With [refill], songs the app had lined up are swapped for new picks. The user's own choices stay. */
+    private fun setTuning(newTuning: RadioTuning, refill: Boolean) {
+        tuning = newTuning
+        publishExtras()
+        val current = player.currentMediaItem ?: return
+        if (!refill || player.repeatMode == Player.REPEAT_MODE_ALL) return
+        autoplayJob?.cancel()
+        autoplayJob = serviceScope.launch {
+            val song = current.mediaId.toLongOrNull()?.let { database.songDao().getSongById(it) } ?: return@launch
+            val staying = queuedIds().filterIndexed { i, _ -> i <= player.currentMediaItemIndex || !player.getMediaItemAt(i).isSuggestion }
+            val playing = { player.currentMediaItem?.mediaId }
+            val items = pickAutoplaySongs(song, staying, RETUNE_COUNT).map { it.toMediaItem(autoplay = true) }.filter { it.mediaId != playing() }
+            if (items.isEmpty()) return@launch
+            val old = player.mediaItemCount
+            // Added first, so the player never finds itself on the last song.
+            player.addMediaItems(items)
+            for (i in old - 1 downTo player.currentMediaItemIndex + 1) {
+                if (player.getMediaItemAt(i).isSuggestion) player.removeMediaItem(i)
+            }
+        }
     }
 
     private fun applyShuffleMode() {
@@ -354,7 +382,7 @@ class PlaybackService : MediaSessionService() {
             songs = List(player.mediaItemCount) {
                 val item = player.getMediaItemAt(it)
                 // Zero is never a song in the library, so items from other apps are left out when the queue comes back.
-                SavedQueue.Entry(item.mediaId.toLongOrNull() ?: 0L, item.addedByAutoplay)
+                SavedQueue.Entry(item.mediaId.toLongOrNull() ?: 0L, item.addedByAutoplay, item.addedByRadio)
             },
             currentIndex = player.currentMediaItemIndex,
             positionMs = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition.coerceAtLeast(0L),
@@ -385,7 +413,7 @@ class PlaybackService : MediaSessionService() {
         if (player.repeatMode == Player.REPEAT_MODE_OFF) player.repeatMode = queue.repeatMode
         player.playlistMetadata = MediaMetadata.Builder().setTitle(queue.title).build()
         player.setMediaItems(
-            queue.songs.map { songs.getValue(it.songId).toMediaItem(it.autoplay) }, queue.currentIndex, queue.positionMs
+            queue.songs.map { songs.getValue(it.songId).toMediaItem(it.autoplay, it.radio) }, queue.currentIndex, queue.positionMs
         )
     }
 
@@ -450,7 +478,15 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun publishSleepTimer(endsAt: Long) {
-        mediaSession?.setSessionExtras(Bundle().apply { putLong(EXTRA_SLEEP_ENDS_AT, endsAt) })
+        sleepEndsAt = endsAt
+        publishExtras()
+    }
+
+    private fun publishExtras() {
+        mediaSession?.setSessionExtras(Bundle().apply {
+            putLong(EXTRA_SLEEP_ENDS_AT, sleepEndsAt)
+            putString(EXTRA_TUNING, tuning.name)
+        })
     }
 
     // endregion
@@ -460,7 +496,7 @@ class PlaybackService : MediaSessionService() {
             val default = super.onConnect(session, controller)
             if (controller.packageName != packageName) return default
             return MediaSession.ConnectionResult.accept(
-                default.availableSessionCommands.buildUpon().add(SLEEP_TIMER_COMMAND).build(),
+                default.availableSessionCommands.buildUpon().add(SLEEP_TIMER_COMMAND).add(TUNING_COMMAND).build(),
                 default.availablePlayerCommands
             )
         }
@@ -468,8 +504,11 @@ class PlaybackService : MediaSessionService() {
         override fun onCustomCommand(
             session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle
         ): ListenableFuture<SessionResult> {
-            if (customCommand != SLEEP_TIMER_COMMAND) return super.onCustomCommand(session, controller, customCommand, args)
-            setSleepTimer(args.getLong(EXTRA_SLEEP_DURATION))
+            when (customCommand) {
+                SLEEP_TIMER_COMMAND -> setSleepTimer(args.getLong(EXTRA_SLEEP_DURATION))
+                TUNING_COMMAND -> setTuning(tuningFrom(args), args.getBoolean(EXTRA_REFILL))
+                else -> return super.onCustomCommand(session, controller, customCommand, args)
+            }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
 
@@ -536,6 +575,7 @@ class PlaybackService : MediaSessionService() {
         private const val NEAR_END_MS = 20_000L
         private const val FADE_MS = 4_000L
         private const val AUTOPLAY_COUNT = 10
+        private const val RETUNE_COUNT = 20
         /** Older Android versions allow 999 values in one query. */
         private const val MAX_IDS_PER_QUERY = 900
         private const val NOTHING_TO_PLAY_CHANNEL = "nothing_to_play"
@@ -546,5 +586,13 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_SLEEP_DURATION = "durationMs"
         /** Session extra: wall-clock end, or zero when off. */
         const val EXTRA_SLEEP_ENDS_AT = "sleepEndsAt"
+
+        val TUNING_COMMAND = SessionCommand("com.cybai.musicplayer.TUNING", Bundle.EMPTY)
+        /** Command argument and session extra: the name of a [RadioTuning]. */
+        const val EXTRA_TUNING = "tuning"
+        const val EXTRA_REFILL = "refill"
+
+        fun tuningFrom(bundle: Bundle): RadioTuning =
+            RadioTuning.entries.find { it.name == bundle.getString(EXTRA_TUNING) } ?: RadioTuning.ALL
     }
 }

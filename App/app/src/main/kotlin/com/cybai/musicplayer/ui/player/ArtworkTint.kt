@@ -1,5 +1,8 @@
 package com.cybai.musicplayer.ui.player
 
+import android.util.LruCache
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -14,14 +17,20 @@ import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private data class ArtworkHue(val hue: Float, val saturation: Float)
+internal data class ArtworkHue(val hue: Float, val saturation: Float)
 
-/** A soft background colour taken from the artwork. Keeps the previous colour until the new one is ready. */
+/** Player backgrounds in the colour of the cover. [bar] is the mini player, [sheet] the panel with the queue. */
+internal data class PlayerColors(val top: Color, val bottom: Color, val sheet: Color, val bar: Color)
+
+/** Lets the player open in the colour the mini player already shows. */
+private val knownHues = LruCache<String, ArtworkHue>(200)
+
+/** Keeps the previous colours until the new ones are ready, then fades over. */
 @Composable
-internal fun artworkTint(url: String?): Color {
+internal fun playerColors(url: String?): PlayerColors {
     val context = LocalContext.current
-    val hue by produceState<ArtworkHue?>(null, url) {
-        value = if (url == null) null else {
+    val hue by produceState(url?.let(knownHues::get), url) {
+        value = url?.let { knownHues.get(it) } ?: url?.let {
             val request = ImageRequest.Builder(context).data(url).size(128).allowHardware(false).build()
             context.imageLoader.execute(request).drawable?.let { drawable ->
                 withContext(Dispatchers.Default) {
@@ -29,13 +38,24 @@ internal fun artworkTint(url: String?): Color {
                     (palette.vibrantSwatch ?: palette.mutedSwatch ?: palette.dominantSwatch)
                         ?.hsl?.let { ArtworkHue(it[0], it[1]) }
                 }
-            }
+            }?.also { knownHues.put(url, it) }
         }
     }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    return hue?.let { safeTint(it.hue, it.saturation, dark) } ?: MaterialTheme.colorScheme.surfaceContainerHigh
+    val target = colorsFor(hue, dark)
+    @Composable
+    fun fade(color: Color) = animateColorAsState(color, tween(600), label = "player color").value
+    return PlayerColors(fade(target.top), fade(target.bottom), fade(target.sheet), fade(target.bar))
 }
 
-/** Only the hue really comes from the artwork: fixed lightness keeps theme text readable on any cover. */
-internal fun safeTint(hue: Float, saturation: Float, dark: Boolean): Color =
-    Color.hsl(hue.coerceIn(0f, 360f), saturation.coerceIn(0f, 0.45f), if (dark) 0.16f else 0.88f)
+/** Only the hue really comes from the cover: fixed lightness keeps text readable on any of them. */
+internal fun colorsFor(cover: ArtworkHue?, dark: Boolean): PlayerColors {
+    val hue = cover?.hue?.coerceIn(0f, 360f) ?: 140f
+    val saturation = cover?.saturation?.coerceIn(0f, 1f) ?: 0.1f
+    fun shade(maxSaturation: Float, lightness: Float) = Color.hsl(hue, saturation.coerceAtMost(maxSaturation), lightness)
+    return if (dark) PlayerColors(shade(0.5f, 0.24f), shade(0.36f, 0.09f), shade(0.36f, 0.14f), shade(0.36f, 0.18f))
+    else PlayerColors(shade(0.45f, 0.82f), shade(0.45f, 0.95f), shade(0.45f, 0.92f), shade(0.45f, 0.88f))
+}
+
+/** Second-line text on any of the [PlayerColors]. */
+internal fun mutedOn(onSurface: Color) = onSurface.copy(alpha = 0.8f)

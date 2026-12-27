@@ -25,11 +25,21 @@ class RecommendationRepository(context: Context) {
             .flowOn(Dispatchers.Default)
     }
 
-    suspend fun radio(current: Song, exclude: Set<Long>, limit: Int = 20): List<Song> = withContext(Dispatchers.Default) {
+    suspend fun radio(current: Song, exclude: Set<Long>, limit: Int = 20, tuning: RadioTuning = RadioTuning.ALL): List<Song> = withContext(Dispatchers.Default) {
         Recommender.radio(
             current, db.songDao().getAllSongsOnce(), db.playEventDao().eventsSinceOnce(historyStart()),
-            currentMoment(), exclude, limit, System.nanoTime()
+            currentMoment(), exclude, limit, System.nanoTime(), tuning
         )
+    }
+
+    suspend fun related(current: Song): List<HomeSection> = withContext(Dispatchers.Default) {
+        Recommender.related(
+            current, db.songDao().getAllSongsOnce(), db.playEventDao().eventsSinceOnce(historyStart()), currentMoment(), System.nanoTime()
+        )
+    }
+
+    suspend fun connections(current: Song): Map<Long, String> = withContext(Dispatchers.Default) {
+        Recommender.connections(current, db.songDao().getAllSongsOnce(), db.playEventDao().eventsSinceOnce(historyStart()))
     }
 
     private fun historyStart() = System.currentTimeMillis() - HISTORY_MS

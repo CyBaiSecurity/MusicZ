@@ -18,11 +18,15 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,10 +67,10 @@ fun MiniPlayer(
                 onDragStopped = { velocity -> if (dragged < -openDistance || (dragged < 0f && velocity < -900f)) player.open() }
             )
             .clickable(onClickLabel = "Open player", onClick = player::open),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        color = playerColors(song.artwork).bar,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column {
-            ProgressLine(song, viewModel)
             Row(
                 Modifier
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -79,7 +83,7 @@ fun MiniPlayer(
                         Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SongArtwork(shown, Modifier.size(48.dp))
+                        SongArtwork(shown, Modifier.size(44.dp))
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(
                                 shown.title, style = MaterialTheme.typography.titleSmall,
@@ -88,12 +92,18 @@ fun MiniPlayer(
                             shown.artist?.takeIf { it.isNotBlank() }?.let {
                                 Text(
                                     it, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = mutedOn(MaterialTheme.colorScheme.onSurface),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
+                }
+                IconToggleButton(
+                    checked = song.isFavorite, onCheckedChange = { viewModel.toggleFavorite(song) },
+                    colors = IconButtonDefaults.iconToggleButtonColors(checkedContentColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Icon(if (song.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = "Like")
                 }
                 IconButton(onClick = controller::togglePlayPause) {
                     Icon(
@@ -105,6 +115,7 @@ fun MiniPlayer(
                     Icon(Icons.Default.SkipNext, contentDescription = "Next song", modifier = Modifier.size(28.dp))
                 }
             }
+            ProgressLine(song, viewModel)
         }
     }
 }
@@ -114,8 +125,8 @@ fun MiniPlayer(
 private fun ProgressLine(song: Song, viewModel: MainViewModel) {
     val position = viewModel.musicController.currentPosition.collectAsState()
     val duration = viewModel.musicController.duration.collectAsState()
-    val track = MaterialTheme.colorScheme.outlineVariant
-    val fill = MaterialTheme.colorScheme.primary
+    val fill = MaterialTheme.colorScheme.onSurface
+    val track = fill.copy(alpha = 0.15f)
     Box(
         Modifier.fillMaxWidth().height(2.dp).drawBehind {
             val total = duration.value.takeIf { it > 0 } ?: song.durationMs

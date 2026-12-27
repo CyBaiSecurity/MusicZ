@@ -12,10 +12,11 @@ import java.util.concurrent.atomic.AtomicLong
 private const val KEY_QUEUE_ID = "queueId"
 private const val KEY_DURATION = "durationMs"
 private const val KEY_AUTOPLAY = "autoplay"
+private const val KEY_RADIO = "radio"
 
 private val nextQueueId = AtomicLong(1)
 
-fun Song.toMediaItem(autoplay: Boolean = false): MediaItem {
+fun Song.toMediaItem(autoplay: Boolean = false, radio: Boolean = false): MediaItem {
     val uri = fileOrWebUri(filePath)
     return MediaItem.Builder()
         .setMediaId(id.toString())
@@ -31,6 +32,7 @@ fun Song.toMediaItem(autoplay: Boolean = false): MediaItem {
                     putLong(KEY_QUEUE_ID, nextQueueId.getAndIncrement())
                     putLong(KEY_DURATION, durationMs)
                     putBoolean(KEY_AUTOPLAY, autoplay)
+                    putBoolean(KEY_RADIO, radio)
                 })
                 .build()
         )
@@ -51,6 +53,14 @@ val MediaItem.libraryDurationMs: Long
 
 val MediaItem.addedByAutoplay: Boolean
     get() = mediaMetadata.extras?.getBoolean(KEY_AUTOPLAY) ?: false
+
+/** Chosen by the app as part of a radio. Unlike autoplay songs, it stays when the queue is repeated. */
+val MediaItem.addedByRadio: Boolean
+    get() = mediaMetadata.extras?.getBoolean(KEY_RADIO) ?: false
+
+/** Picked by the app, not by the user, so it may be swapped for other picks. */
+val MediaItem.isSuggestion: Boolean
+    get() = addedByAutoplay || addedByRadio
 
 /** Swaps out everything but the playing item, so the sound never stops. */
 fun Player.replaceQueueAroundCurrent(next: List<MediaItem>) {

@@ -8,6 +8,13 @@ A music player for Android that learns what you like. Your songs are saved on yo
   <img src="docs/queue.jpg" width="250" alt="Queue of songs playing next">
 </p>
 
+## What's new in 2.1
+- New Home, player and Up next screens in the colours of each cover
+- A one-tap mix for the time of day, and related songs in the player
+- Steer autoplay towards similar, calmer or more upbeat songs
+- Save the queue as a playlist
+- Even volume, with a switch in Settings
+
 ## What's new in 2.0
 
 - **Home picks songs for you**, based on what you play, like and skip.

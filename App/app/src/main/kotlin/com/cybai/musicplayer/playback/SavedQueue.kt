@@ -12,7 +12,7 @@ data class SavedQueue(
     val title: String?,
     val repeatMode: Int
 ) {
-    data class Entry(val songId: Long, val autoplay: Boolean = false)
+    data class Entry(val songId: Long, val autoplay: Boolean = false, val radio: Boolean = false)
 
     /**
      * Leaves out every song that is not in [songIds]. The current song stays current; when it is gone, the next one
@@ -35,7 +35,7 @@ data class SavedQueue(
         positionMs,
         repeatMode,
         if (title == null) "" else TITLE_MARK + title.replace('\n', ' '),
-        songs.joinToString(" ") { if (it.autoplay) "${it.songId}$AUTOPLAY_MARK" else "${it.songId}" },
+        songs.joinToString(" ") { "${it.songId}${if (it.autoplay) AUTOPLAY_MARK else if (it.radio) RADIO_MARK else ""}" },
         FOOTER
     ).joinToString("\n")
 
@@ -45,6 +45,7 @@ data class SavedQueue(
         private const val FOOTER = "end"
         private const val TITLE_MARK = "="
         private const val AUTOPLAY_MARK = "a"
+        private const val RADIO_MARK = "r"
 
         /** Null when [text] is damaged. */
         fun decode(text: String): SavedQueue? {
@@ -55,7 +56,8 @@ data class SavedQueue(
             val repeatMode = lines[3].toIntOrNull()?.takeIf { it in 0..2 } ?: return null
             val title = if (lines[4].startsWith(TITLE_MARK)) lines[4].removePrefix(TITLE_MARK) else null
             val songs = lines[5].split(' ').filter { it.isNotEmpty() }.map {
-                Entry(it.removeSuffix(AUTOPLAY_MARK).toLongOrNull() ?: return null, it.endsWith(AUTOPLAY_MARK))
+                val id = it.removeSuffix(AUTOPLAY_MARK).removeSuffix(RADIO_MARK).toLongOrNull() ?: return null
+                Entry(id, autoplay = it.endsWith(AUTOPLAY_MARK), radio = it.endsWith(RADIO_MARK))
             }
             if (index !in songs.indices && !(songs.isEmpty() && index == 0)) return null
             return SavedQueue(songs, index, position, title, repeatMode)

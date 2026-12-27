@@ -8,12 +8,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -46,37 +47,28 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.cybai.musicplayer.data.Song
 import com.cybai.musicplayer.playback.MusicController
+import com.cybai.musicplayer.playback.isSuggestion
 import com.cybai.musicplayer.playback.queueId
 import com.cybai.musicplayer.ui.AppActions
 import com.cybai.musicplayer.ui.MainViewModel
 import com.cybai.musicplayer.ui.components.SongRow
+import com.cybai.musicplayer.ui.components.songSubtitle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-@Composable
-internal fun QueueSheet(
-    visible: Boolean,
-    song: Song,
-    viewModel: MainViewModel,
-    onDismiss: () -> Unit,
-    actions: AppActions
-) {
-    PlayerSheet(visible, "Queue", onDismiss, subtitle = "Drag the handle to reorder, swipe to remove") {
-        QueueList(song, viewModel, actions)
-    }
-}
 
 /**
  * The list on screen. It runs ahead of the player while a row is dragged; the player gets one move on
@@ -223,7 +215,7 @@ private class QueueListState(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun QueueList(song: Song, viewModel: MainViewModel, actions: AppActions) {
+internal fun QueueList(song: Song, background: Color, viewModel: MainViewModel, actions: AppActions) {
     val controller = viewModel.musicController
     val queue by controller.queue.collectAsState()
     val reportedIndex by controller.currentIndex.collectAsState()
@@ -231,8 +223,7 @@ private fun QueueList(song: Song, viewModel: MainViewModel, actions: AppActions)
     val songsById = remember(allSongs) { allSongs.associateBy { it.id.toString() } }
 
     val listState = rememberLazyListState(
-        // One row above it stays in view for context.
-        (currentQueueIndex(queue.map { it.mediaId }, reportedIndex, song.id.toString()) - 1).coerceAtLeast(0)
+        currentQueueIndex(queue.map { it.mediaId }, reportedIndex, song.id.toString()).coerceAtLeast(0)
     )
     val scope = rememberCoroutineScope()
     val view = LocalView.current
@@ -263,10 +254,17 @@ private fun QueueList(song: Song, viewModel: MainViewModel, actions: AppActions)
         val index = currentQueueIndex(state.synced.map { it.mediaId }, reportedIndex, song.id.toString())
         state.synced.getOrNull(index)?.key
     }
+    val suggestions = remember(queue) { queue.filter { it.isSuggestion }.mapTo(HashSet()) { it.mediaId } }
+    // The entry that opens the run of songs the app added at the end, after the current one.
+    val firstSuggestedKey = remember(state.synced, currentKey, suggestions) {
+        val upcoming = state.synced.drop(state.synced.indexOfFirst { it.key == currentKey } + 1)
+        upcoming.takeLastWhile { it.mediaId in suggestions }.firstOrNull()?.key
+    }
+    val connections by produceState(emptyMap<Long, String>(), song.id) { value = viewModel.connections(song) }
     val titles = remember(queue) { queue.associate { it.mediaId to it.mediaMetadata.title?.toString().orEmpty() } }
 
     LazyColumn(
-        Modifier.fillMaxWidth().fillMaxHeight(0.92f),
+        Modifier.fillMaxSize(),
         state = listState,
         contentPadding = WindowInsets.navigationBars.asPaddingValues()
     ) {
@@ -278,21 +276,32 @@ private fun QueueList(song: Song, viewModel: MainViewModel, actions: AppActions)
                 val undo = state.remove(entry.key)
                 if (undo != null) actions.showMessage("Removed from queue", "Undo", undo)
             }
-            QueueRow(
-                rowSong,
-                isCurrent = entry.key == currentKey,
-                lifted = lifted,
-                state = state,
-                entryKey = entry.key,
-                onRemove = remove,
-                onMenu = { actions.showMenu(rowSong) },
-                modifier = Modifier
-                    .then(if (lifted) Modifier.zIndex(1f) else Modifier.animateItemPlacement())
-                    .graphicsLayer {
+            val why = if (entry.mediaId in suggestions) connections[rowSong.id] else null
+            Column(if (lifted) Modifier.zIndex(1f) else Modifier.animateItemPlacement()) {
+                if (entry.key == firstSuggestedKey) {
+                    Text(
+                        "Autoplay • similar songs you own",
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp).semantics { heading() },
+                        style = MaterialTheme.typography.bodySmall, color = mutedOn(MaterialTheme.colorScheme.onSurface)
+                    )
+                }
+                QueueRow(
+                    rowSong,
+                    supportingText = why?.let { listOfNotNull(rowSong.artist?.takeIf(String::isNotBlank), it).joinToString(" • ") }
+                        ?: songSubtitle(rowSong),
+                    isCurrent = entry.key == currentKey,
+                    lifted = lifted,
+                    background = background,
+                    state = state,
+                    entryKey = entry.key,
+                    onRemove = remove,
+                    onMenu = { actions.showMenu(rowSong) },
+                    modifier = Modifier.graphicsLayer {
                         translationY = state.translationFor(entry.key)
                         shadowElevation = if (lifted) 8.dp.toPx() else 0f
                     }
-            )
+                )
+            }
         }
     }
 }
@@ -301,8 +310,10 @@ private fun QueueList(song: Song, viewModel: MainViewModel, actions: AppActions)
 @Composable
 private fun QueueRow(
     song: Song,
+    supportingText: String,
     isCurrent: Boolean,
     lifted: Boolean,
+    background: Color,
     state: QueueListState,
     entryKey: Long,
     onRemove: () -> Unit,
@@ -329,16 +340,13 @@ private fun QueueRow(
             }
         }
     ) {
-        val colors = MaterialTheme.colorScheme
-        val background: Color = when {
-            lifted -> colors.surfaceContainerHighest
-            isCurrent -> colors.surfaceContainerHigh
-            else -> colors.surfaceContainerLow
-        }
-        Row(Modifier.background(background), verticalAlignment = Alignment.CenterVertically) {
+        // Solid, so that the red behind a swiped row shows only beside it.
+        val highlight = if (lifted) 0.16f else if (isCurrent) 0.08f else 0f
+        val rowColor = MaterialTheme.colorScheme.onSurface.copy(alpha = highlight).compositeOver(background)
+        Row(Modifier.background(rowColor), verticalAlignment = Alignment.CenterVertically) {
             SongRow(
                 song, onClick = { state.play(entryKey) }, onMenu = onMenu,
-                modifier = Modifier.weight(1f), isCurrent = isCurrent
+                modifier = Modifier.weight(1f), isCurrent = isCurrent, supportingText = supportingText, showMenuButton = false
             )
             DragHandle(song.title, state, entryKey, onRemove)
         }

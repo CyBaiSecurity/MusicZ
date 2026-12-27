@@ -73,6 +73,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun related(song: Song): List<HomeSection> = recommendations.related(song)
+
+    /** Song id to what it shares with [song], such as "Similar tempo". */
+    suspend fun connections(song: Song): Map<Long, String> = recommendations.connections(song)
+
     fun setMoods(song: Song, moods: Set<Mood>) {
         viewModelScope.launch { songDao.setUserMoods(song.id, Mood.format(moods)) }
     }
@@ -187,6 +192,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val playlistId = playlistDao.insertPlaylist(Playlist(name = name, createdAt = System.currentTimeMillis()))
             playlistDao.addSongs(playlistId, listOf(songId))
+        }
+    }
+
+    fun createPlaylistWithSongs(name: String, songIds: List<Long>) {
+        viewModelScope.launch {
+            val playlistId = playlistDao.insertPlaylist(Playlist(name = name, createdAt = System.currentTimeMillis()))
+            playlistDao.addSongs(playlistId, songIds.distinct())
         }
     }
 

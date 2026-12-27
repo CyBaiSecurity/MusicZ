@@ -13,7 +13,12 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-enum class SectionStyle { SPEED_DIAL, QUICK_PICKS, CARDS }
+enum class SectionStyle { MIX, SPEED_DIAL, QUICK_PICKS, CARDS }
+
+/** What the listener asked autoplay to lean towards. */
+enum class RadioTuning(val label: String) {
+    ALL("All"), SIMILAR("More like this"), CALMER("Calmer"), UPBEAT("More upbeat")
+}
 
 /** [reasons] maps song id to a short "why this" line, such as "You often play this in the evening". */
 data class HomeSection(
@@ -53,10 +58,30 @@ object Recommender {
         return candidates.filter { candidate -> kept.any { it === candidate } }
     }
 
+    /** One tap of music for this part of the day. Null when the library is too small to choose from. */
+    fun momentMix(songs: List<Song>, events: List<PlayEvent>, moment: ListeningMoment, seed: Long): HomeSection? {
+        val taste = TasteModel(songs, events, moment, seed)
+        val part = taste.dayPart
+        val pool = taste.profiles.filter { !it.disliked }
+        val fitting = pool.filter { it.heardThisDayPart >= 2 || it.moods.any(part.moods::contains) }
+        val habits = fitting.count { it.heardThisDayPart >= 2 }
+        val (from, subtitle) = when {
+            fitting.size < MIN_MIX -> pool to "Songs picked for right now"
+            habits * 2 >= fitting.size -> fitting to "What you usually play ${part.phrase}"
+            else -> fitting to part.mixText
+        }
+        if (from.size < MIN_MIX) return null
+        val ranked = from.map { Ranked(it, it.score + it.jitter + if (it.heardThisDayPart >= 2) 0.5 else 0.0) }
+        return HomeSection(
+            "moment_mix", "Your ${part.name.lowercase(Locale.ROOT)} mix", subtitle, SectionStyle.MIX,
+            pickVaried(ranked, MIX_SONGS).map { it.song }
+        )
+    }
+
     /** Songs that go well after [current], best first, without [exclude]. */
     fun radio(
         current: Song, songs: List<Song>, events: List<PlayEvent>, moment: ListeningMoment,
-        exclude: Set<Long>, limit: Int, seed: Long
+        exclude: Set<Long>, limit: Int, seed: Long, tuning: RadioTuning = RadioTuning.ALL
     ): List<Song> {
         if (limit <= 0) return emptyList()
         // The current song may already be gone from the library but still be playing.
@@ -68,17 +93,71 @@ object Recommender {
         val scored = taste.profiles
             .filter { it.song.id != current.id && it.song.id !in exclude }
             .map { p ->
-                var score = 0.4 * p.score.coerceIn(-1.0, 3.0)
-                if (now.artist != null && p.artist == now.artist) score += 0.9
-                if (now.moods.isNotEmpty() && p.moods.isNotEmpty()) score += 0.8 * jaccard(now.moods, p.moods) - 0.2
-                if (nowTags.isNotEmpty()) score += 0.6 * jaccard(nowTags, tagsOf(p.song))
-                score += energyMatch(current.energy, p.song.energy) + tempoMatch(current.tempoBpm, p.song.tempoBpm)
-                score += 1.5 * (together[p.song.id] ?: 0.0)
+                var likeness = energyMatch(current.energy, p.song.energy) + tempoMatch(current.tempoBpm, p.song.tempoBpm)
+                if (now.artist != null && p.artist == now.artist) likeness += 0.9
+                if (now.moods.isNotEmpty() && p.moods.isNotEmpty()) likeness += 0.8 * jaccard(now.moods, p.moods) - 0.2
+                if (nowTags.isNotEmpty()) likeness += 0.6 * jaccard(nowTags, tagsOf(p.song))
+                var score = 0.4 * p.score.coerceIn(-1.0, 3.0) + 1.5 * (together[p.song.id] ?: 0.0)
+                score += when (tuning) {
+                    RadioTuning.ALL -> likeness
+                    RadioTuning.SIMILAR -> 2.5 * likeness
+                    RadioTuning.CALMER -> 0.4 * likeness - 3 * liveliness(p)
+                    RadioTuning.UPBEAT -> 0.4 * likeness + 3 * liveliness(p)
+                }
                 if (p.heardJustNow) score -= 0.8
                 // So the radio of a song is not the same list every time.
                 Ranked(p, score + p.jitter)
             }
-        return pickVaried(scored, limit).map { it.song }
+        val middle = taste.profiles.map(::liveliness).sorted().let { it[it.size / 2] }
+        val wanted = when (tuning) {
+            RadioTuning.CALMER -> scored.filter { liveliness(it.profile) <= middle }
+            RadioTuning.UPBEAT -> scored.filter { liveliness(it.profile) >= middle }
+            else -> scored
+        }
+        return pickVaried(wanted, limit).map { it.song }
+    }
+
+    /** Song id to the clearest thing it shares with [current]. Songs with nothing to point at are left out. */
+    fun connections(current: Song, songs: List<Song>, events: List<PlayEvent>): Map<Long, String> {
+        val together = playedTogether(current.id, events)
+        val artist = current.artist?.let(LibraryIndex::artistKey)
+        val moods = Mood.parse(current.moods)
+        return songs.filter { it.id != current.id }.mapNotNull { song ->
+            val sharedMood = Mood.parse(song.moods).firstOrNull { it in moods }
+            val reason = when {
+                (together[song.id] ?: 0.0) >= 0.4 -> "Often played together"
+                artist != null && song.artist?.let(LibraryIndex::artistKey) == artist -> "Same artist"
+                tempoMatch(current.tempoBpm, song.tempoBpm) >= 0.26 -> "Similar tempo"
+                energyMatch(current.energy, song.energy) >= 0.36 -> "Same energy"
+                sharedMood != null -> "Same mood: ${sharedMood.label}"
+                else -> null
+            }
+            reason?.let { song.id to it }
+        }.toMap()
+    }
+
+    /** What to offer next to [current]. Sections are never empty, but there may be none. */
+    fun related(current: Song, songs: List<Song>, events: List<PlayEvent>, moment: ListeningMoment, seed: Long): List<HomeSection> {
+        val alike = radio(current, songs, events, moment, setOf(current.id), RELATED, seed, RadioTuning.SIMILAR)
+        val taste = TasteModel(songs + current, events, moment, seed)
+        val now = taste.profiles.first { it.song.id == current.id }
+        val others = taste.profiles.filter { it.song.id != current.id && !it.disliked }.ranked().sortedWith(RANKING).map { it.profile }
+        val sameArtist = now.artist?.let { key -> others.filter { it.artist == key } }.orEmpty()
+        val mood = now.moods.maxByOrNull { mood -> others.count { mood in it.moods } }
+        return listOfNotNull(
+            HomeSection(
+                "related_alike", "You might also like", null, SectionStyle.QUICK_PICKS, alike, connections(current, alike, events)
+            ),
+            now.artist?.let { key ->
+                HomeSection("related_artist", "More from ${taste.nameOf(key)}", null, SectionStyle.CARDS, sameArtist.take(CARDS).map { it.song })
+            },
+            mood?.let {
+                HomeSection(
+                    "related_mood", "More ${it.label.lowercase(Locale.ROOT)} songs", null, SectionStyle.CARDS,
+                    others.filter { p -> it in p.moods }.take(CARDS).map { p -> p.song }
+                )
+            }
+        ).filter { it.songs.isNotEmpty() }
     }
 
     // --- Home sections ---
@@ -248,6 +327,12 @@ object Recommender {
         return 0.4 * (1 - 2 * abs(a - b).coerceAtMost(1f))
     }
 
+    /** -0.5 (calm) to 0.5 (lively), from the sound, or else from the moods. */
+    private fun liveliness(p: Profile): Double {
+        p.song.energy?.takeIf { it.isFinite() }?.let { return it.coerceIn(0f, 1f) - 0.5 }
+        return 0.3 * (p.moods.count { it in LIVELY }.coerceAtMost(1) - p.moods.count { it in CALM }.coerceAtMost(1))
+    }
+
     /** Half and double time feel alike (and are easily confused by detection), so compare within an octave. */
     private fun tempoMatch(a: Float?, b: Float?): Double {
         if (a == null || b == null || !a.isFinite() || !b.isFinite() || a <= 0f || b <= 0f) return 0.0
@@ -264,7 +349,13 @@ object Recommender {
         return shared.toDouble() / (a.size + b.size - shared)
     }
 
+    private val LIVELY = setOf(Mood.ENERGIZE, Mood.WORKOUT, Mood.PARTY)
+    private val CALM = setOf(Mood.RELAX, Mood.SLEEP, Mood.SAD, Mood.FOCUS)
+
     private const val QUICK_PICKS = 20
+    private const val RELATED = 12
+    private const val MIX_SONGS = 25
+    private const val MIN_MIX = 5
     private const val CARDS = 15
     private const val MIN_SECTION = 3
     private const val SESSION = 30 * MINUTE
@@ -276,11 +367,11 @@ private const val DAY = 24 * 60 * MINUTE
 private const val HALF_LIFE_DAYS = 21.0
 private const val JUST_NOW = 120 * MINUTE
 
-private enum class DayPart(val title: String, val phrase: String, val moods: Set<Mood>) {
-    MORNING("Your mornings", "in the morning", setOf(Mood.ENERGIZE, Mood.FEEL_GOOD)),
-    AFTERNOON("Your afternoons", "in the afternoon", setOf(Mood.FOCUS, Mood.FEEL_GOOD)),
-    EVENING("Your evenings", "in the evening", setOf(Mood.RELAX, Mood.ROMANCE)),
-    NIGHT("Your nights", "at night", setOf(Mood.SLEEP, Mood.RELAX));
+private enum class DayPart(val title: String, val phrase: String, val mixText: String, val moods: Set<Mood>) {
+    MORNING("Your mornings", "in the morning", "Bright songs to start the day", setOf(Mood.ENERGIZE, Mood.FEEL_GOOD)),
+    AFTERNOON("Your afternoons", "in the afternoon", "Songs to keep you going", setOf(Mood.FOCUS, Mood.FEEL_GOOD)),
+    EVENING("Your evenings", "in the evening", "Easy songs to wind down", setOf(Mood.RELAX, Mood.ROMANCE)),
+    NIGHT("Your nights", "at night", "Calm songs for late hours", setOf(Mood.SLEEP, Mood.RELAX));
 
     companion object {
         fun of(hour: Int) = when (hour) {

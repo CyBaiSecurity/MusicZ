@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 import androidx.compose.foundation.gestures.snapping.SnapPositionInLayout
@@ -36,9 +37,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.cybai.musicplayer.data.Song
 import com.cybai.musicplayer.recommend.HomeSection
 import com.cybai.musicplayer.recommend.SectionStyle
+import com.cybai.musicplayer.ui.components.PillButton
 import com.cybai.musicplayer.ui.components.SongArtwork
 import com.cybai.musicplayer.ui.components.SongRow
 import com.cybai.musicplayer.ui.components.songSubtitle
@@ -86,11 +88,17 @@ internal fun HomeSectionView(
     currentSongId: Long?,
     onPlay: (Int) -> Unit,
     onShowMenu: (Song) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = false
 ) {
+    if (section.style == SectionStyle.MIX) {
+        MixCard(section, isPlaying, onPlay = { onPlay(0) }, modifier)
+        return
+    }
     Column(modifier.fillMaxWidth().padding(top = 16.dp)) {
         SectionHeader(section, onPlayAll = { onPlay(0) })
         when (section.style) {
+            SectionStyle.MIX -> Unit
             SectionStyle.SPEED_DIAL -> SpeedDial(section, currentSongId, onPlay, onShowMenu)
             SectionStyle.QUICK_PICKS -> QuickPicks(section, currentSongId, onPlay, onShowMenu)
             SectionStyle.CARDS -> Cards(section, currentSongId, onPlay, onShowMenu)
@@ -115,13 +123,30 @@ private fun SectionHeader(section: HomeSection, onPlayAll: () -> Unit) {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        FilledTonalButton(
-            onClick = onPlayAll,
-            contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
-            modifier = Modifier.semantics { contentDescription = "$label: ${section.title}" }
-        ) {
-            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Text(label, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+        // Speed dial is for picking one song, so it does without.
+        if (section.style != SectionStyle.SPEED_DIAL) PillButton(label, onPlayAll, description = "$label: ${section.title}")
+    }
+}
+
+/** One tap for music that suits the time of day. [isPlaying] is set while this mix is what sounds. */
+@Composable
+private fun MixCard(section: HomeSection, isPlaying: Boolean, onPlay: () -> Unit, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(colors.onSurface.copy(alpha = 0.08f))
+            .clickable(role = Role.Button, onClickLabel = if (isPlaying) "Pause" else "Play", onClick = onPlay)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SongArtwork(section.songs.first(), Modifier.size(52.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(section.title, style = MaterialTheme.typography.titleMedium, color = colors.onBackground)
+            section.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
+        }
+        Box(Modifier.padding(end = 4.dp).size(40.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = colors.onPrimary)
         }
     }
 }

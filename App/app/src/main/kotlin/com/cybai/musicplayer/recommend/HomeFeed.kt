@@ -23,7 +23,10 @@ class HomeFeed(
         val analyzing = songs.any { it.analyzedAt == null }
         val newKey = Key(mood, seed, songs.associate { it.id to it.moods.takeIf { _ -> !analyzing || it.moodsEditedByUser } })
         if (newKey != key) {
-            sections = Recommender.home(songs, loadEvents(), moment(), mood, seed)
+            val events = loadEvents()
+            val now = moment()
+            val mix = if (mood == null) Recommender.momentMix(songs, events, now, seed) else null
+            sections = listOfNotNull(mix) + Recommender.home(songs, events, now, mood, seed)
             key = newKey
             return sections
         }

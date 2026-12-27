@@ -17,7 +17,7 @@ class AppActions(
     private val player: PlayerState,
     private val snackbar: SnackbarHostState,
     private val scope: CoroutineScope,
-    private val onShowMenu: (Song, playlistId: Long?) -> Unit
+    private val onShowMenu: (Song, playlistId: Long?, startAtPlaylists: Boolean) -> Unit
 ) {
     fun openAddMusic() = open(Routes.ADD_MUSIC)
     fun openStats() = open(Routes.STATS)
@@ -29,7 +29,9 @@ class AppActions(
     }
 
     /** [playlistId] is set on a playlist's own page, to offer "Remove from this playlist". */
-    fun showMenu(song: Song, playlistId: Long? = null) = onShowMenu(song, playlistId)
+    fun showMenu(song: Song, playlistId: Long? = null) = onShowMenu(song, playlistId, false)
+
+    fun choosePlaylist(song: Song) = onShowMenu(song, null, true)
 
     /** Replaces the message on screen. [onAction] runs when the user taps [action], such as "Undo". */
     fun showMessage(text: String, action: String? = null, onAction: () -> Unit = {}) {

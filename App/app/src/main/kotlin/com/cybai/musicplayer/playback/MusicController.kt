@@ -14,6 +14,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.cybai.musicplayer.data.MusicDatabase
 import com.cybai.musicplayer.data.Song
+import com.cybai.musicplayer.recommend.RadioTuning
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,10 @@ class MusicController(context: Context) {
     private val _sleepTimerEndsAt = MutableStateFlow<Long?>(null)
     val sleepTimerEndsAt = _sleepTimerEndsAt.asStateFlow()
 
+    private val _tuning = MutableStateFlow(RadioTuning.ALL)
+    /** What autoplay leans towards. Back to all with every newly started queue. */
+    val tuning = _tuning.asStateFlow()
+
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
@@ -109,7 +114,7 @@ class MusicController(context: Context) {
         c.addListener(PlayerListener())
         updateQueue(c)
         updateState(c)
-        updateSleepTimer(c.sessionExtras)
+        updateExtras(c.sessionExtras)
         while (pending.isNotEmpty()) pending.removeFirst()(c)
     }
 
@@ -126,7 +131,7 @@ class MusicController(context: Context) {
     }
 
     private inner class SessionListener : MediaController.Listener {
-        override fun onExtrasChanged(controller: MediaController, extras: Bundle) = updateSleepTimer(extras)
+        override fun onExtrasChanged(controller: MediaController, extras: Bundle) = updateExtras(extras)
 
         override fun onDisconnected(controller: MediaController) {
             if (this@MusicController.controller !== controller) return
@@ -141,6 +146,7 @@ class MusicController(context: Context) {
             _currentPosition.value = 0
             _duration.value = 0
             _sleepTimerEndsAt.value = null
+            _tuning.value = RadioTuning.ALL
             // A new service starts with both off.
             _shuffleModeEnabled.value = false
             _repeatMode.value = Player.REPEAT_MODE_OFF
@@ -197,7 +203,8 @@ class MusicController(context: Context) {
         _duration.value = p.duration.takeIf { it > 0 } ?: p.currentMediaItem?.libraryDurationMs ?: 0L
     }
 
-    private fun updateSleepTimer(extras: Bundle) {
+    private fun updateExtras(extras: Bundle) {
+        _tuning.value = PlaybackService.tuningFrom(extras)
         _sleepTimerEndsAt.value = extras.getLong(PlaybackService.EXTRA_SLEEP_ENDS_AT).takeIf { it > 0 }
     }
 
@@ -212,20 +219,23 @@ class MusicController(context: Context) {
         val title = "${song.title} radio"
         if (c.currentMediaItem?.mediaId == song.id.toString()) {
             c.shuffleModeEnabled = false
-            c.replaceQueueAroundCurrent(next.map { it.toMediaItem() })
+            resetTuning(c)
+            c.replaceQueueAroundCurrent(next.map { it.toMediaItem(radio = true) })
             c.playlistMetadata = MediaMetadata.Builder().setTitle(title).build()
             play(c)
         } else {
-            start(listOf(song) + next, 0, title)
+            start(listOf(song) + next, 0, title, radio = true)
         }
     }
 
-    private fun start(songs: List<Song>, startIndex: Int, title: String?, shuffle: Boolean = false) {
+    private fun start(songs: List<Song>, startIndex: Int, title: String?, shuffle: Boolean = false, radio: Boolean = false) {
         if (songs.isEmpty()) return
-        val items = songs.map { it.toMediaItem() }
+        // The first song of a radio is the one the user picked.
+        val items = songs.mapIndexed { i, song -> song.toMediaItem(radio = radio && i > 0) }
         val index = if (shuffle) songs.indices.random() else startIndex.coerceIn(songs.indices)
         withController { c ->
             c.shuffleModeEnabled = false
+            resetTuning(c)
             c.setMediaItems(items, index, 0L)
             c.playlistMetadata = MediaMetadata.Builder().setTitle(title).build()
             // Turned on after the songs are in, so the service remembers their normal order.
@@ -235,6 +245,21 @@ class MusicController(context: Context) {
         }
     }
 
+    /** Swaps the songs autoplay or a radio lined up for new ones that lean towards [tuning]. */
+    fun setTuning(tuning: RadioTuning) = withController { sendTuning(it, tuning, refill = true) }
+
+    private fun resetTuning(c: MediaController) {
+        if (_tuning.value != RadioTuning.ALL) sendTuning(c, RadioTuning.ALL, refill = false)
+    }
+
+    private fun sendTuning(c: MediaController, tuning: RadioTuning, refill: Boolean) {
+        val args = Bundle().apply {
+            putString(PlaybackService.EXTRA_TUNING, tuning.name)
+            putBoolean(PlaybackService.EXTRA_REFILL, refill)
+        }
+        c.sendCustomCommand(PlaybackService.TUNING_COMMAND, args)
+    }
+
     // endregion
     // region Queue
 
@@ -242,13 +267,13 @@ class MusicController(context: Context) {
         if (c.mediaItemCount == 0) start(listOf(song), 0, null) else c.addMediaItem(c.currentMediaItemIndex + 1, song.toMediaItem())
     }
 
-    /** Adds after everything the user chose, but before songs autoplay put at the end. */
+    /** Adds after everything the user chose, but before songs the app put at the end. */
     fun addToQueue(song: Song) = withController { c ->
         if (c.mediaItemCount == 0) {
             start(listOf(song), 0, null)
         } else {
             var index = c.mediaItemCount
-            while (index - 1 > c.currentMediaItemIndex && c.getMediaItemAt(index - 1).addedByAutoplay) index--
+            while (index - 1 > c.currentMediaItemIndex && c.getMediaItemAt(index - 1).isSuggestion) index--
             c.addMediaItem(index, song.toMediaItem())
         }
     }

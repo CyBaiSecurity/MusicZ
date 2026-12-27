@@ -60,13 +60,14 @@ fun SongRow(
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
     isCurrent: Boolean = false,
-    supportingText: String = songSubtitle(song)
+    supportingText: String = songSubtitle(song),
+    showMenuButton: Boolean = true
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
-            .combinedClickable(onClick = onClick, onLongClick = onMenu)
+            .combinedClickable(onClick = onClick, onLongClick = onMenu, onLongClickLabel = "More options")
             .padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -85,7 +86,7 @@ fun SongRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onMenu) {
+        if (showMenuButton) IconButton(onClick = onMenu) {
             Icon(
                 Icons.Default.MoreVert, contentDescription = "More options for ${song.title}",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant

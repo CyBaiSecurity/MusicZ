@@ -321,4 +321,55 @@ class RecommenderTest {
         assertTrue("home took $homeMs ms", homeMs < 150)
         assertTrue("radio took $radioMs ms", radioMs < 150)
     }
+
+    private fun withEnergy(id: Long, energy: Float) = song(id).copy(energy = energy)
+
+    private fun tuned(tuning: RadioTuning, songs: List<Song>) =
+        Recommender.radio(songs[4], songs, emptyList(), evening, emptySet(), 20, 1, tuning)
+
+    @Test fun `calmer and more upbeat pick from the right half of the library`() {
+        val songs = (1L..9).map { withEnergy(it, it / 10f) }
+        assertEquals(setOf(1L, 2L, 3L, 4L), tuned(RadioTuning.CALMER, songs).mapTo(HashSet()) { it.id })
+        assertEquals(setOf(6L, 7L, 8L, 9L), tuned(RadioTuning.UPBEAT, songs).mapTo(HashSet()) { it.id })
+        assertEquals(1L, tuned(RadioTuning.CALMER, songs).first().id)
+        assertEquals(9L, tuned(RadioTuning.UPBEAT, songs).first().id)
+        assertEquals(8, tuned(RadioTuning.ALL, songs).size)
+    }
+
+    @Test fun `tuning falls back to moods when the sound was not measured`() {
+        val songs = (1L..9).map { song(it, moods = if (it % 2 == 0L) "SLEEP" else "PARTY") }
+        assertEquals("SLEEP", tuned(RadioTuning.CALMER, songs).first().moods)
+        assertEquals("PARTY", tuned(RadioTuning.UPBEAT, songs).first().moods)
+    }
+
+    @Test fun `connections only name what two songs really share`() {
+        val current = song(1, "Luna", "RELAX").copy(energy = 0.5f, tempoBpm = 100f)
+        val songs = listOf(
+            current, song(2, "Luna"), song(3).copy(tempoBpm = 101f), song(4).copy(energy = 0.52f),
+            song(5, moods = "RELAX"), song(6).copy(energy = 0.9f, tempoBpm = 135f)
+        )
+        assertEquals(
+            mapOf(2L to "Same artist", 3L to "Similar tempo", 4L to "Same energy", 5L to "Same mood: Relax"),
+            Recommender.connections(current, songs, emptyList())
+        )
+    }
+
+    @Test fun `related never offers the current song or an empty section`() {
+        val songs = library(8).map { if (it.id == 1L) it.copy(moods = "RELAX") else it } + song(9, "Artist 1", "RELAX") + song(10, moods = "RELAX")
+        val sections = Recommender.related(songs[0], songs, emptyList(), evening, 1)
+        assertEquals(listOf("related_alike", "related_artist", "related_mood"), sections.map { it.id })
+        assertTrue(sections.none { s -> s.songs.isEmpty() || s.songs.any { it.id == 1L } })
+        assertTrue(Recommender.related(songs[0], listOf(songs[0]), emptyList(), evening, 1).isEmpty())
+    }
+
+    @Test fun `moment mix fits the time of day and only claims habits that exist`() {
+        val songs = library(20).map { if (it.id <= 6) it.copy(moods = "RELAX") else it }
+        val mix = Recommender.momentMix(songs, emptyList(), evening, 1)!!
+        assertEquals("Your evening mix" to "Easy songs to wind down", mix.title to mix.subtitle)
+        assertEquals((1L..6).toSet(), mix.songs.mapTo(HashSet()) { it.id })
+        val habit = (10L..15).flatMap { plays(it, 3, atHour = 20) }
+        assertEquals("What you usually play in the evening", Recommender.momentMix(library(20), habit, evening, 1)!!.subtitle)
+        assertEquals("Songs picked for right now", Recommender.momentMix(library(20), emptyList(), evening, 1)!!.subtitle)
+        assertNull(Recommender.momentMix(library(4), emptyList(), evening, 1))
+    }
 }
