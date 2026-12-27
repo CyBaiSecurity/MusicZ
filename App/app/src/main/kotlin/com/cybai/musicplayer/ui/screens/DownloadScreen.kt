@@ -1,5 +1,10 @@
 package com.cybai.musicplayer.ui.screens
 
+import com.cybai.musicplayer.ui.components.songCountLabel
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -192,6 +197,50 @@ fun DownloadScreen(viewModel: MainViewModel, actions: AppActions) {
                 starting -> DownloadProgress("Starting", null)
                 else -> status?.let { info -> DownloadStatus(info, onRetry = requestedUrl?.let { url -> { add(url) } }) }
             }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            ImportSongs(viewModel)
+        }
+    }
+}
+
+/** Copies songs that are already on the phone, so nothing has to be downloaded again. */
+@Composable
+private fun ImportSongs(viewModel: MainViewModel) {
+    val status by viewModel.importStatus.collectAsState()
+    var noPicker by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(PickSongs()) { viewModel.importSongs(it) }
+    val running = status?.isRunning == true
+    Text(
+        "Already have songs on this phone? Choose the files, and MusicZ keeps its own copy.",
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    FilledTonalButton(
+        onClick = {
+            try {
+                picker.launch(arrayOf("audio/*", "application/ogg"))
+            } catch (e: ActivityNotFoundException) {
+                noPicker = true
+            }
+        },
+        enabled = !running, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+    ) {
+        Icon(Icons.Default.LibraryMusic, contentDescription = null, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Add songs from this phone")
+    }
+    val shown = status
+    when {
+        noPicker -> ErrorMessage("This phone has no app for choosing files.")
+        shown == null -> Unit
+        shown.isRunning -> DownloadProgress("Adding ${shown.done + 1} of ${shown.total}", shown.done.toFloat() / shown.total)
+        else -> {
+            val text = listOfNotNull(
+                "Added ${songCountLabel(shown.added)}",
+                shown.alreadyThere.takeIf { it > 0 }?.let { "$it already here" }
+            ).joinToString(", ")
+            if (shown.added + shown.alreadyThere > 0) StatusMessage(text, MaterialTheme.colorScheme.primary)
+            if (shown.failed > 0) ErrorMessage("${songCountLabel(shown.failed)} could not be copied. Check the free space and try again.")
         }
     }
 }

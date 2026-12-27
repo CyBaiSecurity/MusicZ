@@ -1,5 +1,6 @@
 package com.cybai.musicplayer.ui.player
 
+import android.os.Build
 import android.animation.ValueAnimator
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -246,7 +247,7 @@ private fun Artwork(song: Song, viewModel: MainViewModel, modifier: Modifier, ma
 @Composable
 private fun SongTitle(song: Song) {
     // Marquee ignores the system animation scale, so with animations off the title wraps instead.
-    val animations = remember { ValueAnimator.areAnimatorsEnabled() }
+    val animations = remember { Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled() }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         Text(
             song.title,

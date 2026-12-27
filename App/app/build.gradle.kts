@@ -9,11 +9,12 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.cybai.musicplayer"
-        minSdk = 26
+        // Not the package name: installs signed with a lost key hold that id, and Android would refuse to update them.
+        applicationId = "com.cybai.musicz"
+        minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "2.1"
+        versionCode = 4
+        versionName = "2.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

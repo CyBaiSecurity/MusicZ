@@ -28,7 +28,7 @@ class LibraryScanner(
         }
 
         val knownPaths = known.mapTo(HashSet()) { it.filePath }
-        val files = musicDir.listFiles { file -> file.isFile && file.extension.equals("mp3", ignoreCase = true) } ?: return
+        val files = musicDir.listFiles(SongFiles::isSong) ?: return
         for (file in files) {
             if (file.absolutePath in knownPaths) continue
             val song = songFrom(file, readTags(file))

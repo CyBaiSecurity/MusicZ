@@ -1,5 +1,9 @@
 package com.cybai.musicplayer.ui
 
+import kotlinx.coroutines.flow.update
+import com.cybai.musicplayer.data.SongFiles
+import android.provider.OpenableColumns
+import android.net.Uri
 import android.app.Application
 import android.os.Environment
 import android.os.SystemClock
@@ -142,6 +146,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val musicDir = getApplication<Application>().getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: return@launch
             LibraryScanner(database).scan(musicDir)
             if (songDao.getSongsToAnalyze().isNotEmpty()) LibraryAnalysisWorker.enqueue(getApplication())
+        }
+    }
+
+    data class ImportStatus(val total: Int, val added: Int = 0, val alreadyThere: Int = 0, val failed: Int = 0) {
+        val done get() = added + alreadyThere + failed
+        val isRunning get() = done < total
+    }
+
+    private val _importStatus = MutableStateFlow<ImportStatus?>(null)
+    /** Songs being copied from elsewhere on the phone, or how the last time went. */
+    val importStatus = _importStatus.asStateFlow()
+
+    fun importSongs(files: List<Uri>) {
+        if (files.isEmpty() || _importStatus.value?.isRunning == true) return
+        _importStatus.value = ImportStatus(files.size)
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val folder = app.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
+            for (uri in files) {
+                val result = if (folder == null) SongFiles.Copied.FAILED
+                else SongFiles.copyInto(folder, fileName(uri)) { app.contentResolver.openInputStream(uri) }
+                _importStatus.update {
+                    when (result) {
+                        SongFiles.Copied.ADDED -> it?.copy(added = it.added + 1)
+                        SongFiles.Copied.ALREADY_THERE -> it?.copy(alreadyThere = it.alreadyThere + 1)
+                        SongFiles.Copied.FAILED -> it?.copy(failed = it.failed + 1)
+                    }
+                }
+            }
+            scanJob?.join()
+            onAppOpened()
+        }
+    }
+
+    private fun fileName(uri: Uri): String {
+        val resolver = getApplication<Application>().contentResolver
+        val name = try {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        } catch (e: RuntimeException) {
+            null
+        } ?: uri.lastPathSegment ?: "Song"
+        if (SongFiles.hasSongName(name)) return name
+        return when (resolver.getType(uri)) {
+            "audio/mpeg", "audio/mp3" -> "$name.mp3"
+            "audio/mp4", "audio/x-m4a" -> "$name.m4a"
+            "audio/ogg" -> "$name.ogg"
+            "audio/flac", "audio/x-flac" -> "$name.flac"
+            else -> name
         }
     }
 

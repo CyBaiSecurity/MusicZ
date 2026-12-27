@@ -8,6 +8,11 @@ A music player for Android that learns what you like. Your songs are saved on yo
   <img src="docs/queue.jpg" width="250" alt="Queue of songs playing next">
 </p>
 
+## What's new in 2.2
+- Installs beside MusicZ 1.0, 2.0 and 2.1, under the name MusicZ 2, so nothing has to be uninstalled
+- Add songs that are already on the phone, without downloading them again
+- Works on Android 7 and newer
+
 ## What's new in 2.1
 - New Home, player and Up next screens in the colours of each cover
 - A one-tap mix for the time of day, and related songs in the player
@@ -23,11 +28,10 @@ A music player for Android that learns what you like. Your songs are saved on yo
 - **Music keeps going.** When your list ends, similar songs follow. You can also start a radio from any song.
 - **Your queue is still there** when you come back. Drag songs to reorder them, and undo if you remove one by mistake.
 - **Sleep timer, likes and sorting**, plus you can fix a song's title and artist.
-- **Your songs and playlists stay safe** when you update from 1.0.
 
 ## Install it on your phone
 
-You need Android 8 or newer, and a computer with [Android Studio](https://developer.android.com/studio).
+You need Android 7 or newer, and a computer with [Android Studio](https://developer.android.com/studio).
 
 1. On your phone, turn on **USB debugging**, then connect it to the computer.
 2. In Android Studio, open the `App` folder of this project.
