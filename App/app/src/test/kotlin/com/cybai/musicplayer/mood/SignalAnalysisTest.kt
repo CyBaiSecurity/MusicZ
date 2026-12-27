@@ -43,6 +43,13 @@ class SignalAnalysisTest {
     }
 
     @Test
+    fun measuresLoudnessInDecibels() {
+        // A sine's average level is 3 dB below its peak, and halving the level takes off 6 dB.
+        assertEquals(-9f, analyze(sine(44100, 10, 440.0, 0.5), 44100)!!.loudnessDb!!, 0.3f)
+        assertEquals(-15f, analyze(sine(44100, 10, 440.0, 0.25), 44100)!!.loudnessDb!!, 0.3f)
+    }
+
+    @Test
     fun quietOffbeatsDoNotDoubleTheTempo() {
         assertEquals(80f, analyze(clicks(44100, 30, 80.0, offbeat = 0.1), 44100)!!.tempoBpm!!, 2f)
     }

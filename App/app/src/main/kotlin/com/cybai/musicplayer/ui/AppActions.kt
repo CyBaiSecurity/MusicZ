@@ -21,6 +21,7 @@ class AppActions(
 ) {
     fun openAddMusic() = open(Routes.ADD_MUSIC)
     fun openStats() = open(Routes.STATS)
+    fun openSettings() = open(Routes.SETTINGS)
     fun openPlaylist(id: Long, name: String) = open(Routes.playlist(id, name))
 
     fun back() {

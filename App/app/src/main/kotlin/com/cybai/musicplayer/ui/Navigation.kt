@@ -20,6 +20,7 @@ enum class Tab(val route: String, val title: String, val icon: ImageVector, val 
 object Routes {
     const val ADD_MUSIC = "add_music"
     const val STATS = "stats"
+    const val SETTINGS = "settings"
     const val PLAYLIST = "playlist/{id}?name={name}"
     const val LIKED_SONGS_ID = -1L
 

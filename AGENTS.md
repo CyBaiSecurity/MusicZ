@@ -20,7 +20,7 @@ Needs Java 17 or newer and Android SDK 34, with `sdk.dir=/path/to/Sdk` in `App/l
 | Folder | Holds | Start with |
 |---|---|---|
 | `data/` | Tables, queries, migrations, file scan, artists and albums | `Entities.kt`, `LibraryScanner.kt`, `LibraryIndex.kt` |
-| `playback/` | Player service (owns queue, shuffle, sleep timer, history) and the UI's controller | `PlaybackService.kt`, `MusicController.kt` |
+| `playback/` | Player service (owns queue, shuffle, volume, sleep timer, history), its settings and the UI's controller | `PlaybackService.kt`, `MusicController.kt`, `PlaybackSettings.kt` |
 | `recommend/` | Home sections and radio. Pure Kotlin | `Recommender.kt`, `HomeFeed.kt` |
 | `mood/` | Moods from words and sound | `MoodAnalysis.kt`, `MoodLexicon.kt` |
 | `worker/` | Adding a song from a link | `DownloadWorker.kt` |
@@ -48,6 +48,7 @@ Data flow: screen -> `MainViewModel` or `MusicController` -> database or `Playba
 - Queue items: the same song can be queued twice. Use `MediaItem.queueId` as list key, not `mediaId`.
 - Changing the queue inside a `Player.Listener` callback breaks the session. Use `serviceScope.launch { }`.
 - `return@Column` inside a composable crashes. Use if/else.
+- Never set `player.volume` directly: Even volume and the sleep timer share it. Use `applyVolume()`.
 - File paths need `Uri.fromFile`; plain strings break on `#` and `%`.
 - Home must not move while music plays: keep recomputing rules inside `HomeFeed`.
 - Room tests use Robolectric with `application = Application::class`, or yt-dlp starts in the test.

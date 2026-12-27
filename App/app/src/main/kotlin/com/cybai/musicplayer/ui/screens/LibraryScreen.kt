@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -54,6 +55,7 @@ fun LibraryScreen(viewModel: MainViewModel, actions: AppActions) {
             actions = {
                 IconButton(onClick = actions::openStats) { Icon(Icons.Default.BarChart, contentDescription = "Listening stats") }
                 IconButton(onClick = actions::openAddMusic) { Icon(Icons.Default.Add, contentDescription = "Add music") }
+                IconButton(onClick = actions::openSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
             },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.background,

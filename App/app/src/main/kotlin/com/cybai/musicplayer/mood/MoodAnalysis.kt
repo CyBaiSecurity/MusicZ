@@ -8,8 +8,8 @@ import android.os.SystemClock
 import android.util.Log
 import java.text.Normalizer
 
-/** energy: 0 calm to 1 intense. tempoBpm: null when no steady beat was found. */
-data class AudioFeatures(val energy: Float, val tempoBpm: Float?)
+/** energy: 0 calm to 1 intense. tempoBpm: null when no steady beat was found. loudnessDb: average level, 0 is full scale. */
+data class AudioFeatures(val energy: Float, val tempoBpm: Float?, val loudnessDb: Float? = null)
 
 /** Reads moods from words first; the audio settles unclear words and only speaks alone at its extremes. */
 object MoodClassifier {

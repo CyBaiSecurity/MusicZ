@@ -118,14 +118,16 @@ class SignalAnalysis(private val sampleRate: Int) {
         val rms = sqrt(sumSquares / samples)
         if (rms < 1e-4) return null
 
-        val loudness = scale(20 * log10(rms).toFloat(), -32f, -9f)
+        val loudnessDb = 20 * log10(rms).toFloat()
+        val loudness = scale(loudnessDb, -32f, -9f)
         val centroid = if (totalMagnitude > 0) (weightedFrequency / totalMagnitude * rate / WINDOW).toFloat() else 0f
         val brightness = scale(centroid, 500f, 2000f)
         val smoothed = localMean()
         val density = scale(onsetsPerSecond(smoothed), 0.5f, 5f)
         return AudioFeatures(
             energy = (0.45f * loudness + 0.2f * brightness + 0.35f * density).coerceIn(0f, 1f),
-            tempoBpm = tempo(smoothed)
+            tempoBpm = tempo(smoothed),
+            loudnessDb = loudnessDb
         )
     }
 

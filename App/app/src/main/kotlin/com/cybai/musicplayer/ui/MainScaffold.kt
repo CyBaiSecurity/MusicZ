@@ -50,6 +50,7 @@ import com.cybai.musicplayer.ui.screens.HomeScreen
 import com.cybai.musicplayer.ui.screens.LibraryScreen
 import com.cybai.musicplayer.ui.screens.PlaylistDetailScreen
 import com.cybai.musicplayer.ui.screens.SearchScreen
+import com.cybai.musicplayer.ui.screens.SettingsScreen
 import com.cybai.musicplayer.ui.screens.StatsScreen
 
 @Composable
@@ -115,6 +116,7 @@ private fun Pages(navController: NavHostController, viewModel: MainViewModel, ac
         composable(Tab.LIBRARY.route) { LibraryScreen(viewModel, actions) }
         composable(Routes.ADD_MUSIC) { DownloadScreen(viewModel, actions) }
         composable(Routes.STATS) { StatsScreen(viewModel, actions) }
+        composable(Routes.SETTINGS) { SettingsScreen(actions) }
         composable(
             Routes.PLAYLIST,
             arguments = listOf(

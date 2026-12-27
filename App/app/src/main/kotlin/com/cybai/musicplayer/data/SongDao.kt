@@ -53,15 +53,22 @@ interface SongDao {
     @Query("SELECT * FROM songs")
     suspend fun getEverySong(): List<Song>
 
-    @Query("SELECT * FROM songs WHERE analyzedAt IS NULL AND isAvailable = 1")
+    /** Also songs analyzed before loudness was stored. Those have an energy; files that cannot be read have neither. */
+    @Query("""
+        SELECT * FROM songs WHERE isAvailable = 1
+        AND (analyzedAt IS NULL OR (loudnessDb IS NULL AND energy IS NOT NULL))
+    """)
     suspend fun getSongsToAnalyze(): List<Song>
 
     /** Leaves moods alone when the user has set them by hand. */
     @Query("""
-        UPDATE songs SET energy = :energy, tempoBpm = :tempoBpm, analyzedAt = :analyzedAt,
+        UPDATE songs SET energy = :energy, tempoBpm = :tempoBpm, loudnessDb = :loudnessDb, analyzedAt = :analyzedAt,
         moods = CASE WHEN moodsEditedByUser = 1 THEN moods ELSE :moods END WHERE id = :songId
     """)
-    suspend fun saveAnalysis(songId: Long, energy: Float?, tempoBpm: Float?, moods: String?, analyzedAt: Long)
+    suspend fun saveAnalysis(songId: Long, energy: Float?, tempoBpm: Float?, loudnessDb: Float?, moods: String?, analyzedAt: Long)
+
+    @Query("SELECT id, loudnessDb FROM songs WHERE loudnessDb IS NOT NULL")
+    fun getLoudness(): Flow<List<SongLoudness>>
 
     @Query("UPDATE songs SET moods = :moods, moodsEditedByUser = 1 WHERE id = :songId")
     suspend fun setUserMoods(songId: Long, moods: String?)

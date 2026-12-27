@@ -39,10 +39,14 @@ data class Song(
     /** The user asked not to have it recommended. It stays in the library. */
     @ColumnInfo(defaultValue = "0") val notInterested: Boolean = false,
     /** Belongs to the phone's own music, not to MusicZ: its file must never be deleted from here. */
-    @ColumnInfo(defaultValue = "0") val isImported: Boolean = false
+    @ColumnInfo(defaultValue = "0") val isImported: Boolean = false,
+    /** Average level in decibels, measured from the audio; 0 is the loudest possible. For [com.cybai.musicplayer.playback.EvenVolume]. */
+    val loudnessDb: Float? = null
 ) {
     val artwork: String? get() = artworkPath ?: thumbnailUrl
 }
+
+data class SongLoudness(val id: Long, val loudnessDb: Float)
 
 @Entity(tableName = "playlists")
 data class Playlist(

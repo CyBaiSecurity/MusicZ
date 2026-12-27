@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Song::class, Playlist::class, PlaylistSongCrossRef::class, PlayEvent::class,
         Pin::class, RecentSearch::class, Lyrics::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class MusicDatabase : RoomDatabase() {
@@ -76,7 +76,13 @@ abstract class MusicDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_3_4, MIGRATION_4_5)
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN loudnessDb REAL")
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
         fun getDatabase(context: Context): MusicDatabase {
             return INSTANCE ?: synchronized(this) {

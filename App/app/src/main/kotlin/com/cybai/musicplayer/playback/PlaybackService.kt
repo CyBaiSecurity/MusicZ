@@ -40,6 +40,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,6 +83,11 @@ class PlaybackService : MediaSessionService() {
     private var sleepJob: Job? = null
     private var sleepDeadline = 0L
 
+    /** Two things set the volume; [applyVolume] multiplies them. */
+    private var sleepFade = 1f
+    private var evenVolume = true
+    private var loudness: Map<Long, Float> = emptyMap()
+
     override fun onCreate() {
         super.onCreate()
         player = ExoPlayer.Builder(this)
@@ -108,6 +114,18 @@ class PlaybackService : MediaSessionService() {
             .setCallback(SessionCallback())
             .build()
         restoreJob = serviceScope.launch { restoreQueue() }
+        serviceScope.launch {
+            PlaybackSettings.get(this@PlaybackService).evenVolume.collect {
+                evenVolume = it
+                applyVolume()
+            }
+        }
+        serviceScope.launch {
+            database.songDao().getLoudness().distinctUntilChanged().collect { songs ->
+                loudness = songs.associate { it.id to it.loudnessDb }
+                applyVolume()
+            }
+        }
     }
 
     private inner class PlayerListener : Player.Listener {
@@ -134,6 +152,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            applyVolume()
             val auto = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
             finishListen(reachedEnd = auto, movedOnByChoice = !auto)
             // Also songs skipped while they were still loading.
@@ -392,11 +411,21 @@ class PlaybackService : MediaSessionService() {
     }
 
     // endregion
-    // region Sleep timer
+    // region Volume and sleep timer
+
+    private fun applyVolume() {
+        val songId = player.currentMediaItem?.mediaId?.toLongOrNull()
+        player.volume = sleepFade * if (evenVolume) EvenVolume.volumeFor(loudness[songId]) else 1f
+    }
+
+    private fun fadeTo(fade: Float) {
+        sleepFade = fade
+        applyVolume()
+    }
 
     private fun setSleepTimer(durationMs: Long) {
         sleepJob?.cancel()
-        player.volume = 1f
+        fadeTo(1f)
         if (durationMs <= 0) {
             publishSleepTimer(0)
             return
@@ -408,14 +437,14 @@ class PlaybackService : MediaSessionService() {
                 val left = sleepDeadline - SystemClock.elapsedRealtime()
                 if (left <= 0) break
                 if (left <= FADE_MS) {
-                    player.volume = left.toFloat() / FADE_MS
+                    fadeTo(left.toFloat() / FADE_MS)
                     delay(100)
                 } else {
                     delay((left - FADE_MS).coerceAtMost(10_000))
                 }
             }
             player.pause()
-            player.volume = 1f
+            fadeTo(1f)
             publishSleepTimer(0)
         }
     }

@@ -40,13 +40,13 @@ class LibraryAnalysisWorker(context: Context, params: WorkerParameters) : Corout
             val features = runInterruptible { atBackgroundPriority { AudioAnalyzer.analyze(song.filePath) } }
             val moods = MoodClassifier.classify(song.title, song.artist, song.tags, features)
             songDao.saveAnalysis(
-                song.id, features?.energy, features?.tempoBpm, Mood.format(moods), System.currentTimeMillis()
+                song.id, features?.energy, features?.tempoBpm, features?.loudnessDb, Mood.format(moods), System.currentTimeMillis()
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Could not analyze song ${song.id}", e)
-            songDao.saveAnalysis(song.id, null, null, null, System.currentTimeMillis())
+            songDao.saveAnalysis(song.id, null, null, null, null, System.currentTimeMillis())
         }
     }
 
