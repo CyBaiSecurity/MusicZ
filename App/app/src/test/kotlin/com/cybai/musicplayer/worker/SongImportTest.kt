@@ -44,6 +44,7 @@ class SongImportTest {
             assertEquals(SongDetails(expectedTitle, expectedArtist), SongDetails.from(title, artist, channel))
 
         check("Hello", null, "Adele - Topic", "Hello", "Adele")
+        check("Hello", "Adele - Topic", null, "Hello", "Adele")
         check("Hello - Live", null, "Adele - Topic", "Hello - Live", "Adele")
         check("Rick Astley - Never Gonna Give You Up", null, "RickAstleyVEVO", "Never Gonna Give You Up", "Rick Astley")
         check("Hurt – Johnny Cash", null, "Johnny Cash", "Hurt", "Johnny Cash")

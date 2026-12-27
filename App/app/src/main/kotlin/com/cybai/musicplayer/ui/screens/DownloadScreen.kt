@@ -99,8 +99,8 @@ fun DownloadScreen(viewModel: MainViewModel, actions: AppActions) {
         savedTitle = null
     }
 
-    fun add(input: String) {
-        if (busy || input.isBlank()) return
+    fun add(input: String, whileBusy: Boolean = false) {
+        if ((busy && !whileBusy) || input.isBlank()) return
         problem = null
         savedTitle = null
         val url = SongLink.find(input)
@@ -120,6 +120,16 @@ fun DownloadScreen(viewModel: MainViewModel, actions: AppActions) {
                     }
                 }
             }
+        }
+    }
+
+    // Sharing a song to MusicZ is asking for it, so it starts at once, or after the one that is being added.
+    val sharedText by viewModel.sharedText.collectAsState()
+    LaunchedEffect(sharedText) {
+        sharedText?.let {
+            edit(SongLink.find(it) ?: it)
+            add(it, whileBusy = true)
+            viewModel.share(null)
         }
     }
 
@@ -146,7 +156,7 @@ fun DownloadScreen(viewModel: MainViewModel, actions: AppActions) {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                "Paste a link to save a song on this phone.",
+                "Paste a link to save a song on this phone, or share a song to MusicZ from another app.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 

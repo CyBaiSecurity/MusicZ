@@ -8,6 +8,12 @@ A music player for Android that learns what you like. Your songs are saved on yo
   <img src="docs/queue.jpg" width="250" alt="Queue of songs playing next">
 </p>
 
+## What's new in 2.3
+- Added songs get their title, artist, album and cover saved inside the file, for other players too
+- Share a song from YouTube or YouTube Music to MusicZ to add it
+- Covers inside your own song files are shown, without internet
+- Updates 2.2 in place
+
 ## What's new in 2.2
 - Installs beside MusicZ 1.0, 2.0 and 2.1, under the name MusicZ 2, so nothing has to be uninstalled
 - Add songs that are already on the phone, without downloading them again
@@ -39,7 +45,7 @@ You need Android 7 or newer, and a computer with [Android Studio](https://develo
 
 ## Use it
 
-1. Open **Library**, tap **+**, paste a song link and tap **Add**. This step needs internet.
+1. Open **Library**, tap **+**, paste a song link and tap **Add**, or share a song to MusicZ from YouTube. This step needs internet.
 2. Play a few songs and like the ones you enjoy. Home gets better as you listen.
 
 If adding a song says the site is blocking requests, wait a while and try again.

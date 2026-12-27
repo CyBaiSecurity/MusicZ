@@ -88,6 +88,10 @@ interface SongDao {
     @Query("UPDATE songs SET artworkPath = :path WHERE id = :songId")
     suspend fun setArtworkPath(songId: Long, path: String?)
 
+    /** Never replaces an album name that is already there. */
+    @Query("UPDATE songs SET album = :album WHERE id = :songId AND album IS NULL")
+    suspend fun addAlbum(songId: Long, album: String)
+
     @Query("UPDATE songs SET notInterested = :notInterested WHERE id = :songId")
     suspend fun setNotInterested(songId: Long, notInterested: Boolean)
 }

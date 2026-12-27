@@ -1,8 +1,7 @@
 package com.cybai.musicplayer.worker
 
-import android.media.MediaMetadataRetriever
-import android.util.Log
 import androidx.room.withTransaction
+import com.cybai.musicplayer.data.FileTags
 import com.cybai.musicplayer.data.LibraryScanner
 import com.cybai.musicplayer.data.MusicDatabase
 import com.cybai.musicplayer.data.Song
@@ -10,21 +9,23 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-private const val TAG = "SavedDownload"
-
 /** [Song.sourceUrl] of songs found by the library scan. */
 private const val LOCAL_SOURCE = "local_sync"
 
-/** Puts a finished download in the library, or brings back the song it belongs to. [info] comes from yt-dlp. */
-suspend fun MusicDatabase.saveDownload(url: String, file: File, info: JSONObject): Song {
+/** Puts a finished download in the library, or brings back the song it belongs to. [info] comes from yt-dlp, [tags] from the file. */
+suspend fun MusicDatabase.saveDownload(url: String, file: File, info: JSONObject, tags: FileTags, artworkPath: String?): Song {
+    val channel = info.text("uploader") ?: info.text("channel")
     val details = SongDetails.from(
-        rawTitle = info.text("title") ?: file.nameWithoutExtension,
-        artist = info.text("artist"),
-        channel = info.text("uploader") ?: info.text("channel")
+        // YouTube Music knows the plain song name; the title is what the video is called.
+        rawTitle = info.text("track") ?: info.text("title") ?: file.nameWithoutExtension,
+        // Some sites name nobody, while the file itself does.
+        artist = info.text("artist") ?: tags.artist.takeIf { channel == null },
+        channel = channel
     )
     // Some sites do not report a length.
-    val durationMs = (info.optDouble("duration", 0.0) * 1000).toLong().takeIf { it > 0 } ?: readDuration(file)
-    return withTransaction {
+    val durationMs = (info.optDouble("duration", 0.0) * 1000).toLong().takeIf { it > 0 } ?: tags.durationMs
+    var oldCover: String? = null
+    val saved = withTransaction {
         val dao = songDao()
         // The library scan may have added the finished file already. Reusing its id keeps
         // playlists and listening history attached.
@@ -41,7 +42,7 @@ suspend fun MusicDatabase.saveDownload(url: String, file: File, info: JSONObject
         }
         // The user may have corrected the title and artist. Only a name taken from the file is replaced.
         val keepsNames = existing != null &&
-            (existing.sourceUrl != LOCAL_SOURCE || SongDetails(existing.title, existing.artist) != LibraryScanner.detailsFromName(file))
+            (existing.sourceUrl != LOCAL_SOURCE || SongDetails(existing.title, existing.artist) !in setOf(LibraryScanner.detailsFromName(file), LibraryScanner.detailsFrom(file, tags)))
         val base = existing ?: Song(
             title = details.title, filePath = file.absolutePath, durationMs = 0,
             sourceUrl = url, dateAdded = System.currentTimeMillis()
@@ -49,6 +50,8 @@ suspend fun MusicDatabase.saveDownload(url: String, file: File, info: JSONObject
         val song = base.copy(
             title = if (keepsNames) base.title else details.title,
             artist = if (keepsNames) base.artist ?: details.artist else details.artist,
+            album = base.album ?: info.text("album") ?: tags.album,
+            artworkPath = artworkPath ?: base.artworkPath,
             isFavorite = base.isFavorite || scanned?.isFavorite == true,
             filePath = file.absolutePath,
             isAvailable = true,
@@ -58,22 +61,11 @@ suspend fun MusicDatabase.saveDownload(url: String, file: File, info: JSONObject
             tags = tagsOf(info),
             analyzedAt = null
         )
-        dao.insertSong(song)
-        song
+        oldCover = base.artworkPath.takeIf { it != song.artworkPath }
+        song.copy(id = dao.insertSong(song))
     }
-}
-
-private fun readDuration(file: File): Long {
-    val retriever = MediaMetadataRetriever()
-    return try {
-        retriever.setDataSource(file.absolutePath)
-        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-    } catch (e: RuntimeException) {
-        Log.w(TAG, "Could not read the length of ${file.name}", e)
-        0L
-    } finally {
-        retriever.release()
-    }
+    oldCover?.let { File(it).delete() }
+    return saved
 }
 
 private fun tagsOf(info: JSONObject): String? =

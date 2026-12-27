@@ -15,7 +15,7 @@ data class SongDetails(val title: String, val artist: String?) {
 
         fun from(rawTitle: String, artist: String?, channel: String?): SongDetails {
             val title = rawTitle.replace(Regex("""\s+"""), " ").trim()
-            val knownArtist = artist?.trim()?.ifEmpty { null }
+            val knownArtist = artist?.replace(topicSuffix, "")?.trim()?.ifEmpty { null }
             val isTopic = channel != null && topicSuffix.containsMatchIn(channel)
             val channelName = channel?.replace(topicSuffix, "")?.replace(vevoSuffix, "")?.trim()?.ifEmpty { null }
             val name = knownArtist ?: channelName

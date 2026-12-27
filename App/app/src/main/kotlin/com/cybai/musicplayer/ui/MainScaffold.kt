@@ -95,6 +95,8 @@ fun MainScaffold(viewModel: MainViewModel) {
             }
         ) { padding ->
             LaunchedEffect(Unit) { player.onPagesReady() }
+            val sharedText by viewModel.sharedText.collectAsState()
+            LaunchedEffect(sharedText) { if (sharedText != null) actions.openAddMusic() }
             // Pages reach under the status bar, so that Home can colour it.
             val direction = LocalLayoutDirection.current
             val sides = PaddingValues(

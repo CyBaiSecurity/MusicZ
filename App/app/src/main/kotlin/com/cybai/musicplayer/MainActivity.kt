@@ -1,5 +1,6 @@
 package com.cybai.musicplayer
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,11 +16,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) takeShared(intent)
         setContent {
             MusicZTheme {
                 MainScaffold(viewModel)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeShared(intent)
+    }
+
+    private fun takeShared(intent: Intent) {
+        // Opened from the recent apps, Android sends the old share again.
+        val isOld = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (intent.action == Intent.ACTION_SEND && !isOld) intent.getStringExtra(Intent.EXTRA_TEXT)?.let(viewModel::share)
     }
 
     override fun onStart() {

@@ -12,10 +12,13 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.cybai.musicplayer.data.CoverStore
+import com.cybai.musicplayer.data.LibraryScanner
 import com.cybai.musicplayer.data.MusicDatabase
 import com.cybai.musicplayer.mood.LibraryAnalysisWorker
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.yausername.youtubedl_android.YoutubeDLResponse
 import kotlinx.coroutines.CancellationException
@@ -24,6 +27,8 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.net.URL
 
 class DownloadWorker(
     context: Context,
@@ -57,11 +62,7 @@ class DownloadWorker(
             YoutubeDL.getInstance().init(applicationContext)
             FFmpeg.getInstance().init(applicationContext)
 
-            // A conversion that was cut off leaves an .mp3 that yt-dlp would take for a finished one.
-            tempDir.walk().filter { it.extension == "mp3" }.forEach { it.delete() }
-
-            // Interruptible so that cancelling also stops the yt-dlp process.
-            val response = runInterruptible { download(url, musicDir, tempDir) }
+            val response = downloadWithTags(url, musicDir, tempDir)
             val info = response.out.lineSequence().lastOrNull { it.startsWith(MARKER) }
                 ?.let { JSONObject(it.removePrefix(MARKER)) }
             val file = info?.text("filepath")?.let(::File)
@@ -70,7 +71,11 @@ class DownloadWorker(
                 return@withContext failure("The song could not be saved. Try again.")
             }
 
-            val song = database.saveDownload(url, file, info)
+            val tags = LibraryScanner.readTagsFromFile(file)
+            val picture = tags.picture ?: info.text("thumbnail")?.let { runInterruptible { fetchPicture(it) } }
+            val cover = picture?.let { CoverStore.of(applicationContext).save(file, it) }
+            val song = database.saveDownload(url, file, info, tags, cover)
+            if (!Id3Names.write(file, song.title, song.artist, song.album)) Log.w(TAG, "Kept the names yt-dlp wrote in ${file.name}")
             tempDir.deleteRecursively()
             LibraryAnalysisWorker.enqueue(applicationContext)
             Result.success(workDataOf(KEY_TITLE to song.title))
@@ -84,7 +89,35 @@ class DownloadWorker(
         }
     }
 
-    private fun download(url: String, musicDir: File, tempDir: File): YoutubeDLResponse {
+    /** For files without a cover inside. A song is fine without one, so this never fails the download. */
+    private fun fetchPicture(address: String): ByteArray? = try {
+        URL(address).openConnection().run {
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            getInputStream().use { it.readBytes() }
+        }
+    } catch (e: IOException) {
+        Log.w(TAG, "No cover from $address", e)
+        null
+    }
+
+    private suspend fun downloadWithTags(url: String, musicDir: File, tempDir: File): YoutubeDLResponse {
+        for (embedding in Embedding.attempts.dropLast(1)) {
+            try {
+                return download(url, musicDir, tempDir, embedding)
+            } catch (e: YoutubeDLException) {
+                if (!Embedding.mayHaveFailed(e.message.orEmpty())) throw e
+                Log.w(TAG, "Trying again with less inside the file", e)
+            }
+        }
+        return download(url, musicDir, tempDir, Embedding.attempts.last())
+    }
+
+    private suspend fun download(
+        url: String, musicDir: File, tempDir: File, embedding: List<Pair<String, String?>>
+    ): YoutubeDLResponse {
+        // A conversion that was cut off leaves an .mp3 that yt-dlp would take for a finished one.
+        tempDir.walk().filter { it.extension == "mp3" }.forEach { it.delete() }
         val request = YoutubeDLRequest(url).apply {
             addOption("-x")
             addOption("--audio-format", "mp3")
@@ -103,15 +136,19 @@ class DownloadWorker(
             addOption("-o", SongLink.fileNameTemplate(url))
             addOption(
                 "--print",
-                "after_move:$MARKER%(.{title,artist,uploader,channel,duration,thumbnail,filepath,genre,genres,categories,tags})j"
+                "after_move:$MARKER%(.{title,track,artist,album,release_year,uploader,channel,duration,thumbnail,filepath,genre,genres,categories,tags})j"
             )
+            embedding.forEach { (option, value) -> if (value == null) addOption(option) else addOption(option, value) }
         }
         var lastProgress = -1
-        return YoutubeDL.getInstance().execute(request) { progress, _, _ ->
-            val percent = progress.toInt()
-            if (percent > lastProgress) {
-                lastProgress = percent
-                setProgressAsync(workDataOf(KEY_PROGRESS to percent))
+        // Interruptible so that cancelling also stops the yt-dlp process.
+        return runInterruptible {
+            YoutubeDL.getInstance().execute(request) { progress, _, _ ->
+                val percent = progress.toInt()
+                if (percent > lastProgress) {
+                    lastProgress = percent
+                    setProgressAsync(workDataOf(KEY_PROGRESS to percent))
+                }
             }
         }
     }

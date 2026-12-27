@@ -127,6 +127,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _searchQuery.value = query
     }
 
+    private val _sharedText = MutableStateFlow<String?>(null)
+    /** Text another app sent with its Share button, until the Add music page takes it. */
+    val sharedText = _sharedText.asStateFlow()
+
+    fun share(text: String?) {
+        _sharedText.value = text
+    }
+
     private val watchedDownload = MutableStateFlow<UUID?>(null)
 
     /** The running download, also one started before the app was reopened, or else how the last one ended. */
@@ -144,7 +152,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (scanJob?.isActive == true) return
         scanJob = viewModelScope.launch(Dispatchers.IO) {
             val musicDir = getApplication<Application>().getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: return@launch
-            LibraryScanner(database).scan(musicDir)
+            LibraryScanner(database, CoverStore.of(getApplication())).scan(musicDir)
             if (songDao.getSongsToAnalyze().isNotEmpty()) LibraryAnalysisWorker.enqueue(getApplication())
         }
     }

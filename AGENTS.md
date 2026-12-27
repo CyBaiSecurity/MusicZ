@@ -23,7 +23,7 @@ Needs Java 17 or newer and Android SDK 34, with `sdk.dir=/path/to/Sdk` in `App/l
 | `playback/` | Player service (owns queue, shuffle, volume, sleep timer, history), its settings and the UI's controller | `PlaybackService.kt`, `MusicController.kt`, `PlaybackSettings.kt` |
 | `recommend/` | Home sections and radio. Pure Kotlin | `Recommender.kt`, `HomeFeed.kt` |
 | `mood/` | Moods from words and sound | `MoodAnalysis.kt`, `MoodLexicon.kt` |
-| `worker/` | Adding a song from a link | `DownloadWorker.kt` |
+| `worker/` | Adding a song from a link, tags and cover inside the file | `DownloadWorker.kt`, `Embedding.kt`, `Id3Names.kt` |
 | `ui/` | App shell, tabs and pages, view model | `MainScaffold.kt`, `Navigation.kt`, `AppActions.kt` |
 | `ui/screens/`, `ui/player/`, `ui/components/` | Screens, player, shared parts | `SongComponents.kt` |
 
@@ -40,7 +40,7 @@ Data flow: screen -> `MainViewModel` or `MusicController` -> database or `Playba
 5. Every button works, has a 48dp target, and icon-only buttons have a `contentDescription`.
 6. Put logic in plain Kotlin classes and test it. Bug fix: write the failing test first.
 7. Do not push, open pull requests or release without the owner's approval.
-8. Leave the download feature as it is. Nothing that gets around DRM, paywalls or ads.
+8. Change the download feature only when the owner asks. Nothing that gets around DRM, paywalls or ads.
 
 ## Common mistakes
 
@@ -49,6 +49,7 @@ Data flow: screen -> `MainViewModel` or `MusicController` -> database or `Playba
 - Changing the queue inside a `Player.Listener` callback breaks the session. Use `serviceScope.launch { }`.
 - `return@Column` inside a composable crashes. Use if/else.
 - Never set `player.volume` directly: Even volume and the sleep timer share it. Use `applyVolume()`.
+- Covers on the phone are saved only through `CoverStore`; `removeSong` deletes them.
 - File paths need `Uri.fromFile`; plain strings break on `#` and `%`.
 - Home must not move while music plays: keep recomputing rules inside `HomeFeed`.
 - Room tests use Robolectric with `application = Application::class`, or yt-dlp starts in the test.
