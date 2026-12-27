@@ -4,7 +4,6 @@ import android.app.Application
 import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
-
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -12,30 +11,15 @@ import kotlinx.coroutines.launch
 class MusicApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        Log.d("MusicApplication", "Application onCreate started")
-        initializeYoutubeDL()
-    }
-
-    private fun initializeYoutubeDL() {
-        try {
-            Log.d("MusicApplication", "Initializing YoutubeDL and FFmpeg...")
-            YoutubeDL.getInstance().init(this)
-            FFmpeg.getInstance().init(this)
-            
-            // Update yt-dlp in the background to avoid blocking startup
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    Log.d("MusicApplication", "Updating yt-dlp...")
-                    YoutubeDL.getInstance().updateYoutubeDL(this@MusicApplication)
-                    Log.d("MusicApplication", "yt-dlp update successful")
-                } catch (e: Exception) {
-                    Log.e("MusicApplication", "failed to update yt-dlp", e)
-                }
+        // Unpacks large files the first time, so never on the main thread. DownloadWorker waits for the same init.
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                YoutubeDL.getInstance().init(this@MusicApplication)
+                FFmpeg.getInstance().init(this@MusicApplication)
+                YoutubeDL.getInstance().updateYoutubeDL(this@MusicApplication)
+            } catch (e: Exception) {
+                Log.e("MusicApplication", "Could not prepare or update yt-dlp", e)
             }
-            
-            Log.d("MusicApplication", "Initialization successful")
-        } catch (e: Exception) {
-            Log.e("MusicApplication", "failed to initialize youtubedl-android", e)
         }
     }
 }

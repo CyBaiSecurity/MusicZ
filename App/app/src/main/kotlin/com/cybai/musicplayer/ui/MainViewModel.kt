@@ -1,21 +1,25 @@
 package com.cybai.musicplayer.ui
 
 import android.app.Application
-import android.media.MediaMetadataRetriever
 import android.os.Environment
-import android.util.Log
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.*
 import com.cybai.musicplayer.data.*
 import com.cybai.musicplayer.playback.MusicController
+import com.cybai.musicplayer.mood.LibraryAnalysisWorker
+import com.cybai.musicplayer.mood.Mood
+import com.cybai.musicplayer.recommend.HomeSection
+import com.cybai.musicplayer.recommend.RecommendationRepository
 import com.cybai.musicplayer.worker.DownloadWorker
-import com.yausername.ffmpeg.FFmpeg
-import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val database = MusicDatabase.getDatabase(application)
@@ -25,30 +29,88 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     
     val musicController = MusicController(application)
 
-    val allSongs = songDao.getAllSongs().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-    val favoriteSongs = songDao.getFavoriteSongs().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-    val playlists = playlistDao.getAllPlaylists().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-    val mostPlayed = songDao.getMostPlayedSongs().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-    val totalListenTime = songDao.getTotalListenTime().stateIn(viewModelScope, SharingStarted.Lazily, 0L)
+    // Loaded at start, not on first use, so opening a tab never flashes its empty state.
+    private val loadedSongs = songDao.getAllSongs().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val allSongs = loadedSongs.map { it.orEmpty() }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** False until the library has been read once. */
+    val libraryLoaded = loadedSongs.map { it != null }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    /** Hidden because their files are gone. */
+    val missingSongs = songDao.getMissingSongs().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val favoriteSongs = songDao.getFavoriteSongs().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val playlists = playlistDao.getAllPlaylists().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    enum class SortOrder {
-        NAME_ASC, NAME_DESC, DATE_ADDED
+    enum class SortOrder(val label: String) {
+        DATE_ADDED("Recently added"), NAME_ASC("Title A–Z"), NAME_DESC("Title Z–A"), ARTIST("Artist"), MOST_PLAYED("Most played")
     }
 
     private val _sortOrder = MutableStateFlow(SortOrder.DATE_ADDED)
     private val _searchQuery = MutableStateFlow("")
     val searchQuery = _searchQuery.asStateFlow()
+    val sortOrder = _sortOrder.asStateFlow()
+
+    private val recommendations = RecommendationRepository(application)
+    private val _selectedMood = MutableStateFlow<Mood?>(null)
+    val selectedMood = _selectedMood.asStateFlow()
+    private val homeSeed = MutableStateFlow(System.currentTimeMillis())
+
+    /** Null while loading, so the UI can tell "loading" from "empty library". */
+    val homeSections: StateFlow<List<HomeSection>?> = recommendations.home(_selectedMood, homeSeed)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Tapping the active mood again clears it. */
+    fun selectMood(mood: Mood?) {
+        _selectedMood.value = if (mood == _selectedMood.value) null else mood
+    }
+
+    fun refreshHome() {
+        homeSeed.value = System.currentTimeMillis()
+    }
+
+    fun startRadio(song: Song) {
+        viewModelScope.launch {
+            val next = recommendations.radio(song, exclude = setOf(song.id), limit = 30)
+            musicController.playRadio(song, next)
+        }
+    }
+
+    suspend fun related(song: Song): List<HomeSection> = recommendations.related(song)
+
+    /** Song id to what it shares with [song], such as "Similar tempo". */
+    suspend fun connections(song: Song): Map<Long, String> = recommendations.connections(song)
+
+    fun setMoods(song: Song, moods: Set<Mood>) {
+        viewModelScope.launch { songDao.setUserMoods(song.id, Mood.format(moods)) }
+    }
+
+    fun updateDetails(song: Song, title: String, artist: String, album: String = song.album.orEmpty()) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            songDao.updateDetails(song.id, title.trim(), artist.trim().ifEmpty { null }, album.trim().ifEmpty { null })
+            LibraryAnalysisWorker.enqueue(getApplication())
+        }
+    }
+
+    fun renamePlaylist(playlist: Playlist, name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch { playlistDao.renamePlaylist(playlist.id, name.trim()) }
+    }
+
+    fun removeSongFromPlaylist(songId: Long, playlistId: Long) {
+        viewModelScope.launch { playlistDao.removeSongFromPlaylist(playlistId, songId) }
+    }
 
     val sortedSongs = combine(allSongs, _sortOrder, _searchQuery) { songs, order, query ->
         val filtered = if (query.isBlank()) {
             songs
         } else {
-            songs.filter { it.title.contains(query, ignoreCase = true) }
+            songs.filter { it.title.contains(query.trim(), ignoreCase = true) || it.artist?.contains(query.trim(), ignoreCase = true) == true }
         }
         
         when (order) {
             SortOrder.NAME_ASC -> filtered.sortedBy { it.title.lowercase() }
             SortOrder.NAME_DESC -> filtered.sortedByDescending { it.title.lowercase() }
+            SortOrder.ARTIST -> filtered.sortedWith(compareBy({ it.artist == null }, { it.artist?.lowercase() }, { it.title.lowercase() }))
+            SortOrder.MOST_PLAYED -> filtered.sortedByDescending { it.playCount }
             SortOrder.DATE_ADDED -> filtered.sortedByDescending { it.dateAdded }
         }
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -61,128 +123,94 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _searchQuery.value = query
     }
 
-    private val _downloadStatus = MutableStateFlow<WorkInfo?>(null)
-    val downloadStatus = _downloadStatus.asStateFlow()
+    private val watchedDownload = MutableStateFlow<UUID?>(null)
 
-    init {
-        syncFilesWithDatabase()
-    }
+    /** The running download, also one started before the app was reopened, or else how the last one ended. */
+    val downloadStatus: StateFlow<WorkInfo?> =
+        combine(workManager.getWorkInfosByTagFlow(DOWNLOAD_TAG), watchedDownload) { downloads, watched ->
+            downloads.find { !it.state.isFinished }?.also { watchedDownload.value = it.id } ?: downloads.find { it.id == watched }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private fun syncFilesWithDatabase() {
-        viewModelScope.launch(Dispatchers.IO) {
+    private var scanJob: Job? = null
+    private var leftAt: Long? = null
+
+    /** Looks for added or missing files, and gives Home new picks after a longer break. */
+    fun onAppOpened() {
+        if (leftAt?.let { SystemClock.elapsedRealtime() - it > NEW_VISIT_MS } == true) refreshHome()
+        if (scanJob?.isActive == true) return
+        scanJob = viewModelScope.launch(Dispatchers.IO) {
             val musicDir = getApplication<Application>().getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: return@launch
-            val files = musicDir.listFiles { file -> file.isFile && file.extension == "mp3" } ?: return@launch
-            val filePathsOnDisk = files.map { it.absolutePath }.toSet()
-            
-            val currentSongs = songDao.getAllSongs().first()
-            
-            // 1. Remove songs from DB that are no longer on disk
-            currentSongs.forEach { song ->
-                if (song.filePath !in filePathsOnDisk) {
-                    songDao.deleteSong(song)
-                    Log.d("MainViewModel", "Removed stale song from DB: ${song.title}")
-                }
-            }
-
-            // 2. Add new songs found on disk to DB
-            val currentPathsInDb = currentSongs.map { it.filePath }.toSet()
-            val retriever = MediaMetadataRetriever()
-            files.forEach { file ->
-                if (file.absolutePath !in currentPathsInDb) {
-                    var durationMs = 0L
-                    try {
-                        retriever.setDataSource(file.absolutePath)
-                        durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L
-                    } catch (e: Exception) {
-                        Log.e("MainViewModel", "Failed to extract duration for ${file.name}", e)
-                    }
-
-                    val song = Song(
-                        title = file.nameWithoutExtension,
-                        filePath = file.absolutePath,
-                        durationMs = durationMs,
-                        sourceUrl = "local_sync",
-                        dateAdded = System.currentTimeMillis()
-                    )
-                    songDao.insertSong(song)
-                }
-            }
-            retriever.release()
+            LibraryScanner(database).scan(musicDir)
+            if (songDao.getSongsToAnalyze().isNotEmpty()) LibraryAnalysisWorker.enqueue(getApplication())
         }
     }
 
+    fun onAppLeft() {
+        leftAt = SystemClock.elapsedRealtime()
+    }
+
     fun downloadSong(url: String) {
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setInputData(workDataOf("url" to url))
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .addTag(DOWNLOAD_TAG)
+            .build()
+        watchedDownload.value = request.id
+        workManager.enqueueUniqueWork("download_$url", ExistingWorkPolicy.KEEP, request)
+    }
+
+    /** Only on the user's request; the scan itself never deletes. */
+    fun removeMissingSongs() {
         viewModelScope.launch {
-            // Check initialization again before starting
-            try {
-                YoutubeDL.getInstance()
-                FFmpeg.getInstance()
-            } catch (e: Exception) {
-                // Try to init again if failed
-                try {
-                    YoutubeDL.getInstance().init(getApplication())
-                    FFmpeg.getInstance().init(getApplication())
-                } catch (inner: Exception) {
-                    Log.e("MainViewModel", "Library initialization failed", inner)
-                    // We can't easily show a toast from VM without a channel or similar, 
-                    // but we can update a state
-                    return@launch
-                }
-            }
-
-            if (songDao.getSongByUrl(url) != null) {
-                return@launch
-            }
-
-            val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-                .setInputData(workDataOf("url" to url))
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                .build()
-
-            workManager.enqueueUniqueWork("download_$url", ExistingWorkPolicy.KEEP, request)
-            
-            workManager.getWorkInfoByIdFlow(request.id).collect {
-                _downloadStatus.value = it
-            }
+            val gone = withContext(Dispatchers.IO) { missingSongs.value.filterNot { File(it.filePath).exists() } }
+            // Out of the queue too, or playback would stop when it reached one of them.
+            gone.forEach { musicController.removeSongEverywhere(it.id) }
+            withContext(Dispatchers.IO) { gone.forEach { database.removeSong(it) } }
         }
     }
 
     fun playSong(song: Song) {
-        musicController.playSong(song, sortedSongs.value, isPlaylist = false)
+        val songs = sortedSongs.value
+        musicController.playSongs(songs, songs.indexOfFirst { it.id == song.id }.coerceAtLeast(0), "Your songs")
     }
 
     fun deleteSong(song: Song) {
-        viewModelScope.launch {
-            // Delete file
-            val file = File(song.filePath)
-            if (file.exists()) file.delete()
-            
-            // Delete from DB
-            playlistDao.deleteSongFromAllPlaylists(song.id)
-            songDao.deleteSong(song)
+        musicController.removeSongEverywhere(song.id)
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!song.isImported && songDao.countOthersWithFile(song.filePath, song.id) == 0) File(song.filePath).delete()
+            database.removeSong(song)
         }
     }
 
     fun createPlaylist(name: String) {
         viewModelScope.launch {
-            playlistDao.insertPlaylist(Playlist(name = name))
+            playlistDao.insertPlaylist(Playlist(name = name, createdAt = System.currentTimeMillis()))
+        }
+    }
+
+    fun createPlaylistWithSong(name: String, songId: Long) {
+        viewModelScope.launch {
+            val playlistId = playlistDao.insertPlaylist(Playlist(name = name, createdAt = System.currentTimeMillis()))
+            playlistDao.addSongs(playlistId, listOf(songId))
+        }
+    }
+
+    fun createPlaylistWithSongs(name: String, songIds: List<Long>) {
+        viewModelScope.launch {
+            val playlistId = playlistDao.insertPlaylist(Playlist(name = name, createdAt = System.currentTimeMillis()))
+            playlistDao.addSongs(playlistId, songIds.distinct())
         }
     }
 
     fun deletePlaylist(playlist: Playlist) {
         viewModelScope.launch {
-            // Room should handle cross-references if configured with cascade, 
-            // but we can manually clean up if needed.
-            // Based on PlaylistDao, we have a deleteSongFromAllPlaylists, 
-            // but not a deleteAllSongsFromPlaylist. 
-            // However, usually we just delete the playlist and its references.
-            playlistDao.deletePlaylist(playlist)
+            database.removePlaylist(playlist)
         }
     }
 
     fun addSongToPlaylist(songId: Long, playlistId: Long) {
         viewModelScope.launch {
-            playlistDao.addSongToPlaylist(PlaylistSongCrossRef(playlistId, songId))
+            playlistDao.addSongs(playlistId, listOf(songId))
         }
     }
 
@@ -203,11 +231,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resetStats() {
         viewModelScope.launch(Dispatchers.IO) {
             songDao.resetAllStats()
+            database.playEventDao().deleteAll()
+            refreshHome()
         }
     }
 
     override fun onCleared() {
         super.onCleared()
         musicController.release()
+    }
+
+    private companion object {
+        const val DOWNLOAD_TAG = "download"
+        const val NEW_VISIT_MS = 30 * 60 * 1000L
     }
 }

@@ -2,23 +2,40 @@ package com.cybai.musicplayer.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Bundle
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.cybai.musicplayer.data.MusicDatabase
 import com.cybai.musicplayer.data.Song
+import com.cybai.musicplayer.recommend.RadioTuning
 import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
+/** The UI's view of [PlaybackService]. All state comes from the player, so it is right after a reconnect too. */
 class MusicController(context: Context) {
-    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private val appContext = context.applicationContext
+
     private val _currentSongId = MutableStateFlow<Long?>(null)
     val currentSongId = _currentSongId.asStateFlow()
 
+    /** Stays true through the short buffering between songs, so the button does not flicker. */
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying = _isPlaying.asStateFlow()
 
@@ -37,227 +54,316 @@ class MusicController(context: Context) {
     private val _duration = MutableStateFlow(0L)
     val duration = _duration.asStateFlow()
 
-    private val _isPlaylist = MutableStateFlow(false)
-    val isPlaylist = _isPlaylist.asStateFlow()
-
+    /** In play order, also while shuffled. */
     private val _queue = MutableStateFlow<List<MediaItem>>(emptyList())
     val queue = _queue.asStateFlow()
 
+    /** Header for the player, such as "Relax mix". Null when nothing was chosen yet. */
+    private val _queueTitle = MutableStateFlow<String?>(null)
+    val queueTitle = _queueTitle.asStateFlow()
+
+    private val _currentIndex = MutableStateFlow(0)
+    val currentIndex = _currentIndex.asStateFlow()
+
+    /** Wall-clock end of the sleep timer, or null when off. */
+    private val _sleepTimerEndsAt = MutableStateFlow<Long?>(null)
+    val sleepTimerEndsAt = _sleepTimerEndsAt.asStateFlow()
+
+    private val _tuning = MutableStateFlow(RadioTuning.ALL)
+    /** What autoplay leans towards. Back to all with every newly started queue. */
+    val tuning = _tuning.asStateFlow()
+
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
-    private var positionUpdateJob: kotlinx.coroutines.Job? = null
-    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
+    private val pending = ArrayDeque<(MediaController) -> Unit>()
+    private var positionJob: Job? = null
+    private var released = false
 
     init {
-        val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        controllerFuture = MediaController.Builder(context, sessionToken).buildAsync()
-        controllerFuture?.addListener({
-            val c = controllerFuture?.get() ?: return@addListener
-            controller = c
-            _shuffleModeEnabled.value = c.shuffleModeEnabled
-            _repeatMode.value = c.repeatMode
-            
-            c.addListener(object : Player.Listener {
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    _currentSongId.value = mediaItem?.mediaId?.toLongOrNull()
-                    _duration.value = c.duration.coerceAtLeast(0L)
-                    updateQueue()
-                }
-
-                override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-                    updateQueue()
-                }
-
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    _isPlaying.value = isPlaying
-                    if (isPlaying) startPositionUpdates() else stopPositionUpdates()
-                }
-
-                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                    _shuffleModeEnabled.value = shuffleModeEnabled
-                }
-
-                override fun onRepeatModeChanged(repeatMode: Int) {
-                    _repeatMode.value = repeatMode
-                }
-
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_READY) {
-                        _duration.value = c.duration.coerceAtLeast(0L)
-                    }
-                    if (playbackState == Player.STATE_ENDED) {
-                        // All Songs always loops. 
-                        // Playlists loop if Repeat All is ON OR if Shuffle is ON (as requested)
-                        if (!_isPlaylist.value || c.shuffleModeEnabled || c.repeatMode == Player.REPEAT_MODE_ALL) {
-                            c.seekToDefaultPosition(0)
-                            c.play()
-                        }
-                    }
-                }
-            })
-            if (c.isPlaying) startPositionUpdates()
-        }, MoreExecutors.directExecutor())
-    }
-
-    private fun startPositionUpdates() {
-        positionUpdateJob?.cancel()
-        positionUpdateJob = scope.launch {
-            while (isActive) {
-                controller?.let {
-                    _currentPosition.value = it.currentPosition
-                    _duration.value = it.duration.coerceAtLeast(0L)
-                }
-                delay(500)
+        connect()
+        scope.launch {
+            _currentSongId.collectLatest { id ->
+                _currentSong.value = id?.let { MusicDatabase.getDatabase(appContext).songDao().getSongById(it) }
             }
         }
     }
 
-    private fun stopPositionUpdates() {
-        positionUpdateJob?.cancel()
-    }
+    // region Connection
 
-    private fun updateQueue() {
-        val c = controller ?: return
-        val items = mutableListOf<MediaItem>()
-        for (i in 0 until c.mediaItemCount) {
-            items.add(c.getMediaItemAt(i))
-        }
-        _queue.value = items
-    }
-
-    fun playSong(song: Song, songs: List<Song> = emptyList(), isPlaylist: Boolean = false) {
-        _isPlaylist.value = isPlaylist
-        val c = controller ?: return
-        
-        if (songs.isNotEmpty()) {
-            val mediaItems = songs.map { s ->
-                MediaItem.Builder()
-                    .setMediaId(s.id.toString())
-                    .setUri(s.filePath)
-                    .setMediaMetadata(MediaMetadata.Builder().setTitle(s.title).build())
-                    .build()
-            }
-            val index = songs.indexOfFirst { it.id == song.id }
-            
-            // Set items and start at the selected index
-            c.setMediaItems(mediaItems, index, 0L)
-            
-            // Force a reshuffle of the sequence if shuffle is already on
-            if (c.shuffleModeEnabled) {
-                c.shuffleModeEnabled = false
-                c.shuffleModeEnabled = true
-            }
-        } else {
-            val mediaItem = MediaItem.Builder()
-                .setMediaId(song.id.toString())
-                .setUri(song.filePath)
-                .setMediaMetadata(MediaMetadata.Builder().setTitle(song.title).build())
-                .build()
-            c.setMediaItem(mediaItem)
-        }
-        c.prepare()
-        c.play()
-        _currentSong.value = song
-    }
-
-    fun toggleShuffle() {
-        val newValue = !(_shuffleModeEnabled.value)
-        controller?.let { c ->
-            _shuffleModeEnabled.value = newValue
-            if (newValue) {
-                // To avoid the "pause/hiccup" from setMediaItems:
-                // We keep the current item and reshuffle all OTHER items around it.
-                val count = c.mediaItemCount
-                if (count > 1) {
-                    val currentIndex = c.currentMediaItemIndex
-                    val otherItems = mutableListOf<MediaItem>()
-                    
-                    // Collect all items EXCEPT the one currently playing
-                    for (i in 0 until count) {
-                        if (i != currentIndex) {
-                            otherItems.add(c.getMediaItemAt(i))
-                        }
-                    }
-                    
-                    otherItems.shuffle()
-                    
-                    // Remove all items except the current one
-                    // We remove everything after the current, then everything before.
-                    if (currentIndex < count - 1) {
-                        c.removeMediaItems(currentIndex + 1, count)
-                    }
-                    if (currentIndex > 0) {
-                        c.removeMediaItems(0, currentIndex)
-                    }
-                    
-                    // Now the queue only has the current song. Add the shuffled items after it.
-                    c.addMediaItems(otherItems)
+    private fun connect() {
+        val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
+        val future = MediaController.Builder(appContext, token).setListener(SessionListener()).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            if (controllerFuture === future) {
+                try {
+                    onConnected(future.get())
+                } catch (e: Exception) {
+                    Log.e(TAG, "Could not connect to the player", e)
+                    controllerFuture = null
+                    pending.clear()
                 }
             }
-            // Keep system shuffle off as we've manually ordered the queue
+        }, ContextCompat.getMainExecutor(appContext))
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun onConnected(c: MediaController) {
+        controller = c
+        c.addListener(PlayerListener())
+        updateQueue(c)
+        updateState(c)
+        updateExtras(c.sessionExtras)
+        while (pending.isNotEmpty()) pending.removeFirst()(c)
+    }
+
+    /** Runs [action] now, or as soon as the player is connected. Reconnects if the service was stopped. */
+    private fun withController(action: (MediaController) -> Unit) {
+        if (released) return
+        val c = controller
+        if (c != null) {
+            action(c)
+            return
+        }
+        pending.addLast(action)
+        if (controllerFuture == null) connect()
+    }
+
+    private inner class SessionListener : MediaController.Listener {
+        override fun onExtrasChanged(controller: MediaController, extras: Bundle) = updateExtras(extras)
+
+        override fun onDisconnected(controller: MediaController) {
+            if (this@MusicController.controller !== controller) return
+            this@MusicController.controller = null
+            controllerFuture = null
+            positionJob?.cancel()
+            _isPlaying.value = false
+            _currentSongId.value = null
+            _queue.value = emptyList()
+            _queueTitle.value = null
+            _currentIndex.value = 0
+            _currentPosition.value = 0
+            _duration.value = 0
+            _sleepTimerEndsAt.value = null
+            _tuning.value = RadioTuning.ALL
+            // A new service starts with both off.
+            _shuffleModeEnabled.value = false
+            _repeatMode.value = Player.REPEAT_MODE_OFF
+        }
+    }
+
+    fun release() {
+        released = true
+        pending.clear()
+        scope.cancel()
+        controller = null
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+    }
+
+    // endregion
+    // region State
+
+    private inner class PlayerListener : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.contains(Player.EVENT_TIMELINE_CHANGED)) updateQueue(player)
+            updateState(player)
+        }
+    }
+
+    private fun updateQueue(p: Player) {
+        _queue.value = List(p.mediaItemCount) { p.getMediaItemAt(it) }
+    }
+
+    private fun updateState(p: Player) {
+        _currentSongId.value = p.currentMediaItem?.mediaId?.toLongOrNull()
+        _currentIndex.value = p.currentMediaItemIndex
+        _shuffleModeEnabled.value = p.shuffleModeEnabled
+        _repeatMode.value = p.repeatMode
+        _queueTitle.value = p.playlistMetadata.title?.toString()
+        _isPlaying.value = p.playWhenReady &&
+            (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING) &&
+            p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+        updatePosition(p)
+        if (!_isPlaying.value) {
+            positionJob?.cancel()
+        } else if (positionJob?.isActive != true) {
+            positionJob = scope.launch {
+                while (isActive) {
+                    delay(500)
+                    updatePosition(p)
+                }
+            }
+        }
+    }
+
+    private fun updatePosition(p: Player) {
+        _currentPosition.value = p.currentPosition
+        _duration.value = p.duration.takeIf { it > 0 } ?: p.currentMediaItem?.libraryDurationMs ?: 0L
+    }
+
+    private fun updateExtras(extras: Bundle) {
+        _tuning.value = PlaybackService.tuningFrom(extras)
+        _sleepTimerEndsAt.value = extras.getLong(PlaybackService.EXTRA_SLEEP_ENDS_AT).takeIf { it > 0 }
+    }
+
+    // endregion
+    // region Starting music
+
+    fun playSongs(songs: List<Song>, startIndex: Int = 0, title: String, shuffle: Boolean = false) =
+        start(songs, startIndex, title, shuffle)
+
+    /** Plays [song] and then [next]. A song that is already playing just carries on. */
+    fun playRadio(song: Song, next: List<Song>) = withController { c ->
+        val title = "${song.title} radio"
+        if (c.currentMediaItem?.mediaId == song.id.toString()) {
             c.shuffleModeEnabled = false
+            resetTuning(c)
+            c.replaceQueueAroundCurrent(next.map { it.toMediaItem(radio = true) })
+            c.playlistMetadata = MediaMetadata.Builder().setTitle(title).build()
+            play(c)
+        } else {
+            start(listOf(song) + next, 0, title, radio = true)
         }
     }
 
-    fun toggleRepeat() {
-        val nextMode = when (_repeatMode.value) {
+    private fun start(songs: List<Song>, startIndex: Int, title: String?, shuffle: Boolean = false, radio: Boolean = false) {
+        if (songs.isEmpty()) return
+        // The first song of a radio is the one the user picked.
+        val items = songs.mapIndexed { i, song -> song.toMediaItem(radio = radio && i > 0) }
+        val index = if (shuffle) songs.indices.random() else startIndex.coerceIn(songs.indices)
+        withController { c ->
+            c.shuffleModeEnabled = false
+            resetTuning(c)
+            c.setMediaItems(items, index, 0L)
+            c.playlistMetadata = MediaMetadata.Builder().setTitle(title).build()
+            // Turned on after the songs are in, so the service remembers their normal order.
+            if (shuffle) c.shuffleModeEnabled = true
+            c.prepare()
+            c.play()
+        }
+    }
+
+    /** Swaps the songs autoplay or a radio lined up for new ones that lean towards [tuning]. */
+    fun setTuning(tuning: RadioTuning) = withController { sendTuning(it, tuning, refill = true) }
+
+    private fun resetTuning(c: MediaController) {
+        if (_tuning.value != RadioTuning.ALL) sendTuning(c, RadioTuning.ALL, refill = false)
+    }
+
+    private fun sendTuning(c: MediaController, tuning: RadioTuning, refill: Boolean) {
+        val args = Bundle().apply {
+            putString(PlaybackService.EXTRA_TUNING, tuning.name)
+            putBoolean(PlaybackService.EXTRA_REFILL, refill)
+        }
+        c.sendCustomCommand(PlaybackService.TUNING_COMMAND, args)
+    }
+
+    // endregion
+    // region Queue
+
+    fun playNext(song: Song) = withController { c ->
+        if (c.mediaItemCount == 0) start(listOf(song), 0, null) else c.addMediaItem(c.currentMediaItemIndex + 1, song.toMediaItem())
+    }
+
+    /** Adds after everything the user chose, but before songs the app put at the end. */
+    fun addToQueue(song: Song) = withController { c ->
+        if (c.mediaItemCount == 0) {
+            start(listOf(song), 0, null)
+        } else {
+            var index = c.mediaItemCount
+            while (index - 1 > c.currentMediaItemIndex && c.getMediaItemAt(index - 1).isSuggestion) index--
+            c.addMediaItem(index, song.toMediaItem())
+        }
+    }
+
+    fun moveQueueItem(from: Int, to: Int) = withController { c ->
+        val indices = 0 until c.mediaItemCount
+        if (from in indices && to in indices && from != to) c.moveMediaItem(from, to)
+    }
+
+    fun removeQueueItem(index: Int) = withController { c ->
+        if (index in 0 until c.mediaItemCount) c.removeMediaItem(index)
+    }
+
+    /** Undo for [removeQueueItem]. */
+    fun insertQueueItem(index: Int, item: MediaItem) = withController { c ->
+        c.addMediaItem(index.coerceIn(0, c.mediaItemCount), item)
+    }
+
+    fun removeSongEverywhere(songId: Long) = withController { c ->
+        val id = songId.toString()
+        // The playing entry goes last, so playback moves on only once and never onto the same song.
+        for (i in c.mediaItemCount - 1 downTo 0) {
+            if (i != c.currentMediaItemIndex && c.getMediaItemAt(i).mediaId == id) c.removeMediaItem(i)
+        }
+        if (c.currentMediaItem?.mediaId == id) c.removeMediaItem(c.currentMediaItemIndex)
+    }
+
+    fun skipToQueueItem(index: Int) = withController { c ->
+        if (index in 0 until c.mediaItemCount) {
+            c.seekToDefaultPosition(index)
+            play(c)
+        }
+    }
+
+    // endregion
+    // region Transport
+
+    fun togglePlayPause() = withController { c -> if (_isPlaying.value) c.pause() else play(c) }
+
+    fun pause() = withController { it.pause() }
+
+    fun resume() = withController(::play)
+
+    private fun play(c: MediaController) {
+        when (c.playbackState) {
+            Player.STATE_IDLE -> c.prepare()
+            Player.STATE_ENDED -> c.seekToDefaultPosition()
+        }
+        c.play()
+    }
+
+    /** Past the last song this goes back to the first, so the button always does something. */
+    fun skipToNext() = withController { c ->
+        if (c.hasNextMediaItem()) c.seekToNextMediaItem() else if (c.mediaItemCount > 0) c.seekToDefaultPosition(0)
+        prepareIfStopped(c)
+    }
+
+    /** Restarts the song when more than 3 s in, else goes to the one before. */
+    fun skipToPrevious() = withController { c ->
+        c.seekToPrevious()
+        prepareIfStopped(c)
+    }
+
+    private fun prepareIfStopped(c: MediaController) {
+        if (c.playbackState == Player.STATE_IDLE && c.mediaItemCount > 0) c.prepare()
+    }
+
+    fun seekTo(positionMs: Long) = withController { it.seekTo(positionMs) }
+
+    fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+
+    fun toggleRepeat() = withController { c ->
+        c.repeatMode = when (c.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
-        controller?.repeatMode = nextMode
     }
 
-    fun skipToNext() {
-        val c = controller ?: return
-        // Use the same logic as auto-advancing: loop if it's All Songs or if Playlist has Repeat/Shuffle on
-        if (c.repeatMode == Player.REPEAT_MODE_OFF && !c.shuffleModeEnabled && !c.hasNextMediaItem()) {
-            if (!_isPlaylist.value) {
-                // All Songs loops even if repeat is off
-                c.seekToDefaultPosition(0)
-                c.play()
-            } else {
-                // Playlists stop if everything is off
-                c.pause()
-                c.seekToDefaultPosition(c.currentMediaItemIndex)
-            }
-        } else {
-            c.seekToNext()
-        }
+    /** Null turns the timer off. */
+    fun setSleepTimer(durationMs: Long?) = withController { c ->
+        c.sendCustomCommand(
+            PlaybackService.SLEEP_TIMER_COMMAND,
+            Bundle().apply { putLong(PlaybackService.EXTRA_SLEEP_DURATION, durationMs ?: 0L) }
+        )
     }
 
-    fun skipToPrevious() {
-        controller?.seekToPrevious()
-    }
+    // endregion
 
-    fun seekTo(positionMs: Long) {
-        controller?.seekTo(positionMs)
-    }
-
-    fun playNext(song: Song) {
-        val mediaItem = MediaItem.Builder()
-            .setMediaId(song.id.toString())
-            .setUri(song.filePath)
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(song.title).build())
-            .build()
-        controller?.addMediaItem((controller?.currentMediaItemIndex ?: 0) + 1, mediaItem)
-    }
-
-    fun skipToQueueItem(index: Int) {
-        controller?.let {
-            it.seekToDefaultPosition(index)
-            it.play()
-        }
-    }
-
-    fun pause() {
-        controller?.pause()
-    }
-
-    fun resume() {
-        controller?.play()
-    }
-
-    fun release() {
-        MediaController.releaseFuture(controllerFuture!!)
+    private companion object {
+        const val TAG = "MusicController"
     }
 }

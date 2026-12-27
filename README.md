@@ -1,41 +1,47 @@
 # MusicZ 🎵
 
-MusicZ is an Android app that saves a YouTube link as an MP3 on your phone, then plays it.
+A music player for Android that learns what you like. Your songs are saved on your phone, so they play without internet. No ads and no account.
 
-The app id is `com.cybai.musicplayer`.
+<p>
+  <img src="docs/home.jpg" width="250" alt="Home screen with moods and speed dial">
+  <img src="docs/player.jpg" width="250" alt="Player screen">
+  <img src="docs/queue.jpg" width="250" alt="Queue of songs playing next">
+</p>
 
-## What you can do 🎧
+## What's new in 2.1
+- New Home, player and Up next screens in the colours of each cover
+- A one-tap mix for the time of day, and related songs in the player
+- Steer autoplay towards similar, calmer or more upbeat songs
+- Save the queue as a playlist
+- Even volume, with a switch in Settings
 
-Paste a link in the field labeled "YouTube URL".
+## What's new in 2.0
 
-- If the phone is offline, the download does not start. The screen says "No internet connection".
-- If that link is already saved, the app skips it.
-- A new link is saved as an MP3 with youtubedl-android and FFmpeg `0.18.1`, in the app's music folder.
-- Songs play with Media3 (ExoPlayer).
-- Playlists are saved in the app database.
-- Stats show your total listening time and the 10 songs you played most.
+- **Home picks songs for you**, based on what you play, like and skip.
+- **Moods:** tap Relax, Workout, Party and more to hear songs that fit.
+- **Search** finds songs, artists and playlists as you type.
+- **Music keeps going.** When your list ends, similar songs follow. You can also start a radio from any song.
+- **Your queue is still there** when you come back. Drag songs to reorder them, and undo if you remove one by mistake.
+- **Sleep timer, likes and sorting**, plus you can fix a song's title and artist.
+- **Your songs and playlists stay safe** when you update from 1.0.
 
-The screens are Download, Songs, Playlists, and Stats.
+## Install it on your phone
 
-## What you need 🧰
+You need Android 8 or newer, and a computer with [Android Studio](https://developer.android.com/studio).
 
-Use the versions already set in the Gradle files:
+1. On your phone, turn on **USB debugging**, then connect it to the computer.
+2. In Android Studio, open the `App` folder of this project.
+3. Choose your phone at the top and press **Run ▶**.
 
-- Kotlin and Java 17
-- Android 8.0 or newer (API 26), compile SDK 34, target SDK 34
-- App version 1.0
-- Android Gradle Plugin 8.2.2
-- Kotlin Gradle plugin 1.9.22
-- Gradle 8.5
+## Use it
 
-## How to build 🔨
+1. Open **Library**, tap **+**, paste a song link and tap **Add**. This step needs internet.
+2. Play a few songs and like the ones you enjoy. Home gets better as you listen.
 
-From the `App/` folder, run:
+If adding a song says the site is blocking requests, wait a while and try again.
 
-```bash
-./gradlew assembleDebug
-```
+## For developers
 
-## License 📄
+Run `./check.sh` to test and build. [AGENTS.md](AGENTS.md) explains how the code is organised.
 
-MusicZ is under the MIT License. The full text is in [LICENSE](LICENSE).
+MusicZ is free to use under the [MIT License](LICENSE).

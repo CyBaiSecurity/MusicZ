@@ -1,3 +1,6 @@
 <resources>
-    <style name="Theme.MusicZ" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.MusicZ" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- The app's own background, so opening it does not flash. -->
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
 </resources>
